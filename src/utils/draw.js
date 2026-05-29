@@ -1,0 +1,404 @@
+/**
+ * draw.js
+ * Pure canvas-drawing functions.
+ * No React state – all take (ctx, …) and draw immediately.
+ */
+
+import {
+  CANVAS_W   as CW,
+  CANVAS_H   as CH,
+  TABLE,
+  TABLE_W    as TW,
+  TABLE_H    as TH,
+  BALL_RADIUS as R,
+  MAX_POWER,
+  BALL_CONFIGS,
+} from '../constants';
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y,   x + w, y + r,     r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x,   y + h, x, y + h - r,      r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x,   y,   x + r, y,            r);
+  ctx.closePath();
+}
+
+/**
+ * Draws a single rhombus-shaped diamond ("rom" / sight) inlaid in the rail.
+ * Width is slightly narrower than height to match real billiard sights.
+ */
+function drawSightDiamond(ctx, cx, cy, halfH = 5, halfW = 3.5) {
+  // Inset shadow (gives a sunken look)
+  ctx.save();
+  ctx.shadowColor   = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur    = 2;
+  ctx.shadowOffsetY = 1;
+
+  ctx.beginPath();
+  ctx.moveTo(cx,         cy - halfH);
+  ctx.lineTo(cx + halfW, cy);
+  ctx.lineTo(cx,         cy + halfH);
+  ctx.lineTo(cx - halfW, cy);
+  ctx.closePath();
+
+  // Ivory body with a subtle gradient for sheen
+  const grd = ctx.createLinearGradient(cx, cy - halfH, cx, cy + halfH);
+  grd.addColorStop(0,    '#fff4d0');
+  grd.addColorStop(0.5,  '#e8c890');
+  grd.addColorStop(1,    '#b08840');
+  ctx.fillStyle = grd;
+  ctx.fill();
+  ctx.restore();
+
+  // Dark outline (sight is inlaid into the rail)
+  ctx.beginPath();
+  ctx.moveTo(cx,         cy - halfH);
+  ctx.lineTo(cx + halfW, cy);
+  ctx.lineTo(cx,         cy + halfH);
+  ctx.lineTo(cx - halfW, cy);
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(40, 20, 5, 0.9)';
+  ctx.lineWidth   = 1;
+  ctx.stroke();
+}
+
+/**
+ * Draw small number next to a diamond.
+ */
+function drawSightNumber(ctx, n, x, y) {
+  ctx.save();
+  ctx.fillStyle    = 'rgba(245, 224, 192, 0.55)';
+  ctx.font         = 'bold 8px Segoe UI, sans-serif';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(n), x, y);
+  ctx.restore();
+}
+
+// ─── Table ────────────────────────────────────────────────────────────────────
+
+export function drawTable(ctx) {
+  // Outer wood frame
+  const woodGrad = ctx.createLinearGradient(0, 0, 0, CH);
+  woodGrad.addColorStop(0,   '#7a4010');
+  woodGrad.addColorStop(0.5, '#5a2c08');
+  woodGrad.addColorStop(1,   '#3a1804');
+  roundRect(ctx, 0, 0, CW, CH, 18);
+  ctx.fillStyle = woodGrad;
+  ctx.fill();
+
+  // Subtle wood grain
+  ctx.save();
+  ctx.globalAlpha = 0.04;
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth   = 1;
+  for (let i = 0; i < CW; i += 18) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 8, CH);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Cushion band (slightly lighter green)
+  ctx.fillStyle = '#1a5c1a';
+  ctx.fillRect(TABLE.left - 10, TABLE.top - 10, TW + 20, TH + 20);
+
+  // Felt surface (radial gradient for depth)
+  const feltGrad = ctx.createRadialGradient(CW / 2, CH / 2, 10, CW / 2, CH / 2, Math.max(TW, TH) * 0.7);
+  feltGrad.addColorStop(0,   '#2a7a30');
+  feltGrad.addColorStop(0.6, '#257028');
+  feltGrad.addColorStop(1,   '#1d5c22');
+  ctx.fillStyle = feltGrad;
+  ctx.fillRect(TABLE.left, TABLE.top, TW, TH);
+
+  // Micro-texture (checkerboard dots)
+  ctx.save();
+  ctx.globalAlpha = 0.025;
+  ctx.fillStyle   = '#fff';
+  for (let x = TABLE.left; x < TABLE.right; x += 6) {
+    for (let y = TABLE.top; y < TABLE.bottom; y += 6) {
+      if ((Math.floor(x / 6) + Math.floor(y / 6)) % 2 === 0) ctx.fillRect(x, y, 3, 3);
+    }
+  }
+  ctx.restore();
+
+  // Center spot
+  ctx.beginPath();
+  ctx.arc(CW / 2, CH / 2, 4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fill();
+
+  // Baulk line + D semicircle
+  const baulkX = TABLE.left + TW * 0.27;
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+  ctx.lineWidth   = 1;
+  ctx.beginPath();
+  ctx.moveTo(baulkX, TABLE.top);
+  ctx.lineTo(baulkX, TABLE.bottom);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(baulkX, CH / 2, TH * 0.22, -Math.PI / 2, Math.PI / 2);
+  ctx.stroke();
+  ctx.restore();
+  ctx.setLineDash([]);
+
+  // Cushion edge highlight
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth   = 2;
+  ctx.strokeRect(TABLE.left, TABLE.top, TW, TH);
+
+  // Rail sights (rom / diamonds)
+  drawDiamonds(ctx);
+}
+
+/**
+ * Draw rail sights ("rom" / diamonds) on the wood frame surrounding the felt.
+ *
+ * Carom convention:
+ *   • Long rails (top & bottom) carry 7 visible sights, dividing the rail
+ *     into 8 equal segments → corners count as 0 and 8.
+ *   • Short rails (left & right) carry 3 visible sights, dividing them
+ *     into 4 equal segments → corners count as 0 and 4.
+ *   • Each segment is the SAME physical distance (≈ table_long / 8 == table_short / 4
+ *     on a true 2:1 carom table), but the absolute deflection caused by side
+ *     spin scales with how far the ball travels — so spin counted in nút on
+ *     the SHORT rail is ~2× the same spin counted on the LONG rail.
+ */
+function drawDiamonds(ctx) {
+  // Centers of each wood-frame band (between cushion edge and canvas edge)
+  const cushionPad = 10;                                  // matches the green cushion band width
+  const railTopY    = (TABLE.top    - cushionPad) / 2;     // center of top wood band
+  const railBottomY = CH - (CH - TABLE.bottom - cushionPad) / 2;
+  const railLeftX   = (TABLE.left   - cushionPad) / 2;
+  const railRightX  = CW - (CW - TABLE.right - cushionPad) / 2;
+
+  // ── Long rails (top & bottom): 7 visible sights at i/8, i = 1..7 ─────────
+  for (let i = 1; i <= 7; i++) {
+    const x = TABLE.left + (i / 8) * TW;
+    drawSightDiamond(ctx, x, railTopY);
+    drawSightDiamond(ctx, x, railBottomY);
+    drawSightNumber(ctx, i, x, railTopY    + 11);
+    drawSightNumber(ctx, i, x, railBottomY - 11);
+  }
+
+  // ── Short rails (left & right): 3 visible sights at i/4, i = 1..3 ────────
+  for (let i = 1; i <= 3; i++) {
+    const y = TABLE.top + (i / 4) * TH;
+    drawSightDiamond(ctx, railLeftX,  y);
+    drawSightDiamond(ctx, railRightX, y);
+    drawSightNumber(ctx, i, railLeftX  + 11, y);
+    drawSightNumber(ctx, i, railRightX - 11, y);
+  }
+}
+
+// ─── Ball ─────────────────────────────────────────────────────────────────────
+
+export function drawBall(ctx, ball) {
+  const { x, y } = ball;
+  const cfg = BALL_CONFIGS[ball.id];
+
+  // Shadow
+  ctx.save();
+  ctx.shadowColor   = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur    = 10;
+  ctx.shadowOffsetX = 3;
+  ctx.shadowOffsetY = 5;
+
+  // Body gradient (off-center light source)
+  const grd = ctx.createRadialGradient(x - R * 0.35, y - R * 0.4, R * 0.08, x, y, R);
+  grd.addColorStop(0,    cfg.hi);
+  grd.addColorStop(0.45, cfg.main);
+  grd.addColorStop(1,    cfg.shadow);
+
+  ctx.beginPath();
+  ctx.arc(x, y, R, 0, Math.PI * 2);
+  ctx.fillStyle = grd;
+  ctx.fill();
+  ctx.restore();
+
+  // Rim line
+  ctx.beginPath();
+  ctx.arc(x, y, R, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+  ctx.lineWidth   = 1;
+  ctx.stroke();
+
+  // Specular highlight
+  const hl = ctx.createRadialGradient(
+    x - R * 0.3,  y - R * 0.32,  R * 0.02,
+    x - R * 0.2,  y - R * 0.2,   R * 0.38,
+  );
+  hl.addColorStop(0, 'rgba(255,255,255,0.75)');
+  hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.beginPath();
+  ctx.arc(x, y, R, 0, Math.PI * 2);
+  ctx.fillStyle = hl;
+  ctx.fill();
+}
+
+// ─── Aim guide ────────────────────────────────────────────────────────────────
+
+export function drawAimGuide(ctx, cueBall, mouseX, mouseY, power) {
+  const dx   = cueBall.x - mouseX;
+  const dy   = cueBall.y - mouseY;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 4) return;
+
+  const nx   = dx / dist;
+  const ny   = dy / dist;
+  const frac = power / MAX_POWER;
+
+  // Dotted trajectory line
+  ctx.save();
+  ctx.setLineDash([10, 7]);
+  ctx.strokeStyle = `rgba(255, 240, 160, ${0.22 + frac * 0.48})`;
+  ctx.lineWidth   = 1.5;
+  ctx.shadowColor = 'rgba(255,240,0,0.3)';
+  ctx.shadowBlur  = 6;
+  ctx.beginPath();
+  ctx.moveTo(cueBall.x + nx * R,                cueBall.y + ny * R);
+  ctx.lineTo(cueBall.x + nx * (R + 90 + frac * 85), cueBall.y + ny * (R + 90 + frac * 85));
+  ctx.stroke();
+  ctx.restore();
+  ctx.setLineDash([]);
+
+  // Power arc ring
+  const col = frac > 0.7 ? '#FF4444' : frac > 0.4 ? '#FFCC00' : '#44FF88';
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cueBall.x, cueBall.y, R + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+  ctx.strokeStyle = col;
+  ctx.lineWidth   = 3;
+  ctx.shadowColor = col;
+  ctx.shadowBlur  = 8;
+  ctx.stroke();
+  ctx.restore();
+
+  // Cue stick (rotated, with pullback based on power)
+  const angle    = Math.atan2(dy, dx) + Math.PI;
+  const pullback = 12 + frac * 22;
+
+  ctx.save();
+  ctx.translate(cueBall.x, cueBall.y);
+  ctx.rotate(angle);
+
+  // Shaft
+  const shaftGrad = ctx.createLinearGradient(0, -4, 0, 4);
+  shaftGrad.addColorStop(0,   '#e8d090');
+  shaftGrad.addColorStop(0.5, '#c8a040');
+  shaftGrad.addColorStop(1,   '#a07020');
+  ctx.fillStyle = shaftGrad;
+  ctx.beginPath();
+  ctx.moveTo(R + pullback,       -3.5);
+  ctx.lineTo(R + pullback + 110, -1.5);
+  ctx.lineTo(R + pullback + 110,  1.5);
+  ctx.lineTo(R + pullback,        3.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cue tip (teal leather)
+  ctx.fillStyle = '#20A0A0';
+  ctx.beginPath();
+  ctx.moveTo(R + pullback - 2, -3);
+  ctx.lineTo(R + pullback,     -3.5);
+  ctx.lineTo(R + pullback,      3.5);
+  ctx.lineTo(R + pullback - 2,  3);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// ─── Edit-mode handle (drag indicator) ────────────────────────────────────────
+
+/**
+ * Pulsing dashed ring around a ball to signal "draggable" in edit mode.
+ * Uses Date.now() for a soft pulse, no internal state required.
+ */
+export function drawEditHandle(ctx, ball) {
+  const t      = (Date.now() % 1600) / 1600;          // 0..1, cycles every 1.6s
+  const pulse  = 0.5 + 0.5 * Math.sin(t * Math.PI * 2); // 0..1 pulse
+  const radius = R + 4 + pulse * 2;
+
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.lineDashOffset = -t * 16;                       // marching ants
+  ctx.strokeStyle    = `rgba(255, 215, 100, ${0.55 + pulse * 0.35})`;
+  ctx.lineWidth      = 1.5;
+  ctx.shadowColor    = 'rgba(255, 200, 0, 0.5)';
+  ctx.shadowBlur     = 6;
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  ctx.setLineDash([]);
+}
+
+// ─── Cue ball spin marker ─────────────────────────────────────────────────────
+
+/**
+ * Draws a small red dot on the cue ball at the selected contact point.
+ * offset.x / offset.y are in [-1, 1] – normalized within the ball's radius.
+ */
+export function drawCueSpinMarker(ctx, cueBall, offset) {
+  if (!offset || (offset.x === 0 && offset.y === 0)) return;
+
+  const cx = cueBall.x + offset.x * (R - 3);
+  const cy = cueBall.y + offset.y * (R - 3);
+
+  ctx.save();
+  // Outer halo
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+  ctx.fillStyle   = 'rgba(255, 0, 0, 0.25)';
+  ctx.shadowColor = '#ff4040';
+  ctx.shadowBlur  = 6;
+  ctx.fill();
+
+  // Inner dot
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2.4, 0, Math.PI * 2);
+  ctx.fillStyle = '#d40000';
+  ctx.shadowBlur = 0;
+  ctx.fill();
+  ctx.restore();
+}
+
+// ─── Flash overlays ───────────────────────────────────────────────────────────
+
+export function drawScoreFlash(ctx, alpha) {
+  ctx.save();
+  ctx.globalAlpha  = alpha;
+  ctx.fillStyle    = '#FFD700';
+  ctx.shadowColor  = '#FFA500';
+  ctx.shadowBlur   = 30;
+  ctx.font         = 'bold 56px Segoe UI, sans-serif';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🎯 +1 CAROM!', CW / 2, CH / 2 - 50);
+  ctx.restore();
+}
+
+export function drawFoulFlash(ctx, alpha) {
+  ctx.save();
+  ctx.globalAlpha  = alpha;
+  ctx.fillStyle    = '#FF4444';
+  ctx.shadowColor  = '#FF0000';
+  ctx.shadowBlur   = 20;
+  ctx.font         = 'bold 38px Segoe UI, sans-serif';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('❌ Lỗi! Chưa chạm đủ 2 bi', CW / 2, CH / 2 - 50);
+  ctx.restore();
+}

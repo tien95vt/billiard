@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+/* ── Custom design tokens (Tailwind v4 @theme) ───────────────────────────── */
+@theme {
+  /* Wood palette (frame, borders) */
+  --color-wood-darkest: #0f0704;
+  --color-wood-dark:    #2a1508;
+  --color-wood:         #5a2c08;
+  --color-wood-border:  #6a4820;
+  --color-wood-divider: #3a2010;
+
+  /* Gold palette (text, accents) */
+  --color-gold:         #c9a87c;
+  --color-gold-light:   #f5e0c0;
+  --color-gold-dim:     #a07840;
+  --color-gold-muted:   #806040;
+  --color-gold-deep:    #604028;
+  --color-gold-soft:    #705030;
+  --color-gold-warm:    #907050;
+
+  /* Felt (table surface) */
+  --color-felt:         #257028;
+
+  /* Scoreboard & status semantic colors */
+  --color-score:        #FFD700;  /* score gold */
+  --color-shots:        #F0F0F0;  /* near-white */
+  --color-accuracy:     #90D090;  /* soft green */
+  --color-foul:         #FF8888;  /* soft red */
+  --color-status-idle:  #D4B896;  /* warm beige */
+
+  /* Scoreboard background gradient stops */
+  --color-board-bg-a:   #1a0e06;
+  --color-board-bg-b:   #2a1a0a;
+
+  /* Button gradient stops */
+  --color-btn-a:        #b8883a;
+  --color-btn-b:        #8a5c1c;
+  --color-btn-text:     #fff8e8;
+
+  /* Title text-shadow accent */
+  --color-title-glow:   rgba(180, 120, 40, 0.6);
+}
+
+/* ── Global reset ─────────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background: radial-gradient(ellipse at center, #2c1a0e 0%, #0f0704 100%);
+  color: var(--color-gold-light);
+  /* Allow the page to scroll when content is taller than the viewport */
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+#root {
+  display: flex;
+  justify-content: center;
+  /* Don't vertically center — let content flow from the top so nothing gets clipped */
+}
+
+canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* ── Range slider (PowerSelector) ─────────────────────────────────────────── */
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f5e0c0, #c9a87c);
+  border: 2px solid #5a3010;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f5e0c0, #c9a87c);
+  border: 2px solid #5a3010;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}

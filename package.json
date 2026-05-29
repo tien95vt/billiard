@@ -1,0 +1,22 @@
+{
+  "name": "billiard-game",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bida Phăng – Libre Tự Do, game carom billiards bằng React",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@vitejs/plugin-react": "^4.2.1",
+    "tailwindcss": "^4.0.0",
+    "vite": "^5.1.0"
+  }
+}
