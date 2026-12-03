@@ -20,25 +20,24 @@ import {
   drawBall,
   drawCueSpinMarker,
   drawAimHelper,
+  drawCueExitArrow,
   drawShotPreview,
   drawEditHandle,
   drawScoreFlash,
   drawFoulFlash,
 } from '../utils/draw';
 import {
-  integrate,
-  wallBounce,
-  resolveCollision,
   distance,
   allStopped,
+  stepBalls,
+  createShot,
+  predictCueExit,
 } from '../utils/physics';
 import {
   CANVAS_W,
   CANVAS_H,
   TABLE,
   BALL_RADIUS as R,
-  MAX_POWER,
-  SPIN_ENERGY_LOSS_MAX,
   getInitialBalls,
 } from '../constants';
 
@@ -89,6 +88,7 @@ export default function GameCanvas({
       balls:      getInitialBalls(),
       phase:      'aim',
       touched:    new Set(),
+      aimPreview: null,
       scoreFlash: 0,
       foulFlash:  0,
       editTarget: null,
@@ -108,6 +108,7 @@ export default function GameCanvas({
       if (g.phase === 'aim') {
         g.phase      = 'edit';
         g.editTarget = null;
+        g.aimPreview = null;
         onContactPointChange?.(null);
       }
     } else {
@@ -138,6 +139,7 @@ export default function GameCanvas({
     g.foulFlash  = 0;
     g.touched    = new Set();
     g.phase      = 'aim';
+    g.aimPreview = null;
     onContactPointChange?.(null);
   }, [undoKey, undoBallsRef]);
 
@@ -154,37 +156,16 @@ export default function GameCanvas({
     if (!target) return;
 
     const cue = g.balls[0];
-
-    // Ghost cue position = target + 2R along the contact direction
-    const ghostX = target.x + cp.x * 2 * R;
-    const ghostY = target.y + cp.y * 2 * R;
-
-    // Shot direction: cue → ghost
-    const dx = ghostX - cue.x;
-    const dy = ghostY - cue.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < R) return;            // cue basically already at ghost — nothing to do
-
-    const dirX = dx / dist;
-    const dirY = dy / dist;
+    const shot = createShot(cue, target, cp, powerRef.current, effeRef.current);
+    if (!shot) return;
 
     // Snapshot for undo
     const snapshot = g.balls.map(b => ({ id: b.id, x: b.x, y: b.y }));
 
-    // Apply effe & power
-    const off = effeRef.current ?? { x: 0, y: 0 };
-    const offMag = Math.hypot(off.x, off.y);
-    const energyFactor = 1 - offMag * SPIN_ENERGY_LOSS_MAX;
-    const rawPower = (powerRef.current / 100) * MAX_POWER;
-    const speed    = rawPower * energyFactor;
-
-    cue.vx    = dirX * speed;
-    cue.vy    = dirY * speed;
-    cue.spinX = off.x;
-    cue.spinY = off.y;
-
-    g.phase   = 'rolling';
-    g.touched = new Set();
+    Object.assign(cue, shot.motion);
+    g.phase      = 'rolling';
+    g.touched    = new Set();
+    g.aimPreview = null;
     onContactPointChange?.(null);
 
     onShot(snapshot);
@@ -207,19 +188,22 @@ export default function GameCanvas({
     if (g.phase === 'aim' && cp) {
       const target = g.balls.find(b => b.id === cp.targetId);
       if (target) {
-        const absCP = { x: target.x + cp.x * R, y: target.y + cp.y * R };
-        drawAimHelper(ctx, g.balls[0], target, absCP);
-
-        // Compute direction cue→ghost for the stick + power arc
-        const ghostX = target.x + cp.x * 2 * R;
-        const ghostY = target.y + cp.y * 2 * R;
         const cue = g.balls[0];
-        const dx = ghostX - cue.x;
-        const dy = ghostY - cue.y;
-        const d  = Math.hypot(dx, dy);
-        if (d > 0.5) {
-          const rawPower = (powerRef.current / 100) * MAX_POWER;
-          drawShotPreview(ctx, cue, dx / d, dy / d, rawPower);
+        const power = powerRef.current;
+        const effe = effeRef.current;
+        const previous = g.aimPreview;
+        if (!previous || previous.cp !== cp || previous.power !== power || previous.effe !== effe) {
+          const shot = createShot(cue, target, cp, power, effe);
+          const exit = shot && predictCueExit(g.balls, shot, target.id);
+          g.aimPreview = { cp, power, effe, shot, exit };
+        }
+
+        const { shot, exit } = g.aimPreview;
+        if (shot) {
+          const absCP = { x: target.x + cp.x * R, y: target.y + cp.y * R };
+          drawAimHelper(ctx, cue, shot.ghost, absCP);
+          if (exit) drawCueExitArrow(ctx, exit);
+          drawShotPreview(ctx, cue, shot.dirX, shot.dirY, shot.rawPower);
         }
       }
     }
@@ -249,22 +233,7 @@ export default function GameCanvas({
 
     const balls = g.balls;
 
-    balls.forEach(b => {
-      integrate(b);
-      wallBounce(b);
-    });
-
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < balls.length; i++) {
-        for (let j = i + 1; j < balls.length; j++) {
-          const hit = resolveCollision(balls[i], balls[j]);
-          if (hit) {
-            if (balls[i].id === 'cue') g.touched.add(balls[j].id);
-            if (balls[j].id === 'cue') g.touched.add(balls[i].id);
-          }
-        }
-      }
-    }
+    stepBalls(balls, g.touched);
 
     if (allStopped(balls)) {
       const scored = g.touched.has('red') && g.touched.has('yellow');

@@ -391,33 +391,20 @@ export function drawShotPreview(ctx, cueBall, dirX, dirY, power) {
  *   • Translucent ghost cue ball at the position where the real cue would
  *     have to be at the moment of contact
  *   • Dashed line from current cue → ghost cue (the line you should aim along)
- *   • Green arrow showing the predicted post-collision direction of the target
  *
  * @param {CanvasRenderingContext2D} ctx
  * @param {{x,y}} cueBall          – the cue ball
- * @param {{x,y}} targetBall       – red or yellow
+ * @param {{x,y}} ghost            – center of the ghost cue ball
  * @param {{x,y}} contactPoint     – ABSOLUTE coords on the target's surface
  */
-export function drawAimHelper(ctx, cueBall, targetBall, contactPoint) {
-  // Vector from target center to contact point (length = R, since on surface)
-  const cdx = contactPoint.x - targetBall.x;
-  const cdy = contactPoint.y - targetBall.y;
-
-  // Ghost cue position: 2R from target center, along the contact axis,
-  // on the same side as the contact point (the cue must be on that side).
-  const ghostX = targetBall.x + cdx * 2;
-  const ghostY = targetBall.y + cdy * 2;
-
-  // Predicted post-collision direction of the target ball:
-  // from contact point INTO the target's center, then onward.
-  const tdx = -cdx / R;
-  const tdy = -cdy / R;
+export function drawAimHelper(ctx, cueBall, ghost, contactPoint) {
+  const { x: ghostX, y: ghostY } = ghost;
 
   // ── Aim line: from current cue → ghost cue (along outer surfaces) ─────
   const aimDx = ghostX - cueBall.x;
   const aimDy = ghostY - cueBall.y;
   const aimDist = Math.hypot(aimDx, aimDy);
-  if (aimDist > R * 0.5) {
+  if (aimDist > 2 * R) {
     const ax = aimDx / aimDist;
     const ay = aimDy / aimDist;
     ctx.save();
@@ -457,39 +444,6 @@ export function drawAimHelper(ctx, cueBall, targetBall, contactPoint) {
   ctx.stroke();
   ctx.restore();
 
-  // ── Target post-collision trajectory (green dashed arrow) ─────────────
-  const TARGET_PREVIEW = 90;
-  const tx0 = targetBall.x + tdx * R;
-  const ty0 = targetBall.y + tdy * R;
-  const tx1 = targetBall.x + tdx * (R + TARGET_PREVIEW);
-  const ty1 = targetBall.y + tdy * (R + TARGET_PREVIEW);
-
-  ctx.save();
-  ctx.setLineDash([7, 4]);
-  ctx.strokeStyle = 'rgba(100, 220, 140, 0.75)';
-  ctx.lineWidth   = 1.6;
-  ctx.shadowColor = 'rgba(80, 200, 120, 0.4)';
-  ctx.shadowBlur  = 4;
-  ctx.beginPath();
-  ctx.moveTo(tx0, ty0);
-  ctx.lineTo(tx1, ty1);
-  ctx.stroke();
-  ctx.restore();
-  ctx.setLineDash([]);
-
-  // Arrow head
-  const perpX = -tdy;
-  const perpY =  tdx;
-  ctx.save();
-  ctx.fillStyle = 'rgba(100, 220, 140, 0.85)';
-  ctx.beginPath();
-  ctx.moveTo(tx1, ty1);
-  ctx.lineTo(tx1 - tdx * 9 + perpX * 5, ty1 - tdy * 9 + perpY * 5);
-  ctx.lineTo(tx1 - tdx * 9 - perpX * 5, ty1 - tdy * 9 - perpY * 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
   // ── Contact point dot on the target ball ──────────────────────────────
   ctx.save();
   ctx.beginPath();
@@ -503,6 +457,40 @@ export function drawAimHelper(ctx, cueBall, targetBall, contactPoint) {
   ctx.arc(contactPoint.x, contactPoint.y, 2.8, 0, Math.PI * 2);
   ctx.fillStyle  = '#d40000';
   ctx.shadowBlur = 0;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Draw the cue ball's initial direction from its simulated impact position. */
+export function drawCueExitArrow(ctx, { x, y, vx, vy }) {
+  const previewLength = 90;
+  const speed = Math.hypot(vx, vy);
+  const dx = vx / speed;
+  const dy = vy / speed;
+  const tipX = x + dx * previewLength;
+  const tipY = y + dy * previewLength;
+
+  ctx.save();
+  ctx.setLineDash([7, 4]);
+  ctx.strokeStyle = 'rgba(100, 220, 140, 0.75)';
+  ctx.lineWidth   = 1.6;
+  ctx.shadowColor = 'rgba(80, 200, 120, 0.4)';
+  ctx.shadowBlur  = 4;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(tipX, tipY);
+  ctx.stroke();
+  ctx.restore();
+
+  const baseX = tipX - dx * 9;
+  const baseY = tipY - dy * 9;
+  ctx.save();
+  ctx.fillStyle = 'rgba(100, 220, 140, 0.85)';
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(baseX - dy * 5, baseY + dx * 5);
+  ctx.lineTo(baseX + dy * 5, baseY - dx * 5);
+  ctx.closePath();
   ctx.fill();
   ctx.restore();
 }

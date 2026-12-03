@@ -50,7 +50,9 @@ import {
   SPIN_VERTICAL_BOUNCE,
   SPIN_COLLISION_FOLLOW,
   SPIN_THROW,
-} from '../constants';
+  MAX_POWER,
+  SPIN_ENERGY_LOSS_MAX,
+} from '../constants.js';
 
 /**
  * Integrate velocity into position, apply rolling friction, decay spin.
@@ -243,4 +245,70 @@ export function distance(a, b) {
 /** Returns true if all balls have zero velocity */
 export function allStopped(balls) {
   return balls.every(b => b.vx === 0 && b.vy === 0);
+}
+
+/** Advance the balls one frame and record the cue ball's contacts in order. */
+export function stepBalls(balls, touched) {
+  for (const ball of balls) {
+    integrate(ball);
+    wallBounce(ball);
+  }
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < balls.length; i++) {
+      for (let j = i + 1; j < balls.length; j++) {
+        const a = balls[i];
+        const b = balls[j];
+        if (resolveCollision(a, b)) {
+          if (a.id === 'cue') touched.add(b.id);
+          if (b.id === 'cue') touched.add(a.id);
+        }
+      }
+    }
+  }
+}
+
+/** Build the initial stroke from the ghost-ball position and cue tip offset. */
+export function createShot(cue, target, contactPoint, power, effe) {
+  const ghost = {
+    x: target.x + contactPoint.x * 2 * R,
+    y: target.y + contactPoint.y * 2 * R,
+  };
+  const dx = ghost.x - cue.x;
+  const dy = ghost.y - cue.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < R) return null;
+
+  const { x: spinX, y: spinY } = effe ?? { x: 0, y: 0 };
+  const energyFactor = 1 - Math.hypot(spinX, spinY) * SPIN_ENERGY_LOSS_MAX;
+  const rawPower = power / 100 * MAX_POWER;
+  const speed = rawPower * energyFactor;
+  const dirX = dx / dist;
+  const dirY = dy / dist;
+
+  return {
+    ghost, dirX, dirY, rawPower,
+    motion: { vx: dirX * speed, vy: dirY * speed, spinX, spinY },
+  };
+}
+
+/** Read the cue's outgoing motion from the same frame the live game would draw. */
+export function predictCueExit(balls, shot, targetId) {
+  const simulated = balls.map(ball => ({ ...ball }));
+  const cue = simulated.find(ball => ball.id === 'cue');
+  Object.assign(cue, shot.motion);
+  const touched = new Set();
+
+  while (!allStopped(simulated)) {
+    stepBalls(simulated, touched);
+    if (touched.size === 0) continue;
+
+    const [firstContact] = touched;
+    if (firstContact !== targetId) return null;
+    if (Math.abs(cue.vx) < MIN_VELOCITY && Math.abs(cue.vy) < MIN_VELOCITY) return null;
+
+    return { x: cue.x, y: cue.y, vx: cue.vx, vy: cue.vy };
+  }
+
+  return null;
 }
