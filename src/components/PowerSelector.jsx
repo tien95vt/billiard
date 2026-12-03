@@ -28,9 +28,9 @@ export default function PowerSelector({ value, onChange }) {
                  '#44FF88'
 
   return (
-    <div className="flex flex-col items-center gap-2 min-w-[200px]">
+    <div className="flex flex-col items-center gap-2 w-full">
       <div className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold-muted">
-        Lực Tối Đa
+        Lực Đánh
       </div>
 
       {/* Big numeric readout */}

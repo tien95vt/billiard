@@ -320,6 +320,193 @@ export function drawAimGuide(ctx, cueBall, mouseX, mouseY, power) {
   ctx.restore();
 }
 
+// ─── Shot preview (power arc + cue stick behind cue ball) ────────────────────
+
+/**
+ * Draws the pending-shot indicator on the cue ball:
+ *   • Colored power arc (green → yellow → red) around the ball
+ *   • A cue stick behind the ball, pointing in the shot direction
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{x,y}} cueBall
+ * @param {number} dirX   – unit vector, shot direction
+ * @param {number} dirY
+ * @param {number} power  – 0..MAX_POWER
+ */
+export function drawShotPreview(ctx, cueBall, dirX, dirY, power) {
+  const frac = Math.max(0, Math.min(1, power / MAX_POWER));
+
+  // Power arc around cue ball (starts at 12 o'clock, sweeps clockwise)
+  const col = frac > 0.7 ? '#FF4444' : frac > 0.4 ? '#FFCC00' : '#44FF88';
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cueBall.x, cueBall.y, R + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+  ctx.strokeStyle = col;
+  ctx.lineWidth   = 3;
+  ctx.shadowColor = col;
+  ctx.shadowBlur  = 8;
+  ctx.stroke();
+  ctx.restore();
+
+  // Cue stick BEHIND the ball, pointing in the direction opposite to motion
+  const angle    = Math.atan2(-dirY, -dirX);
+  const pullback = 12 + frac * 22;
+
+  ctx.save();
+  ctx.translate(cueBall.x, cueBall.y);
+  ctx.rotate(angle);
+
+  // Shaft
+  const shaftGrad = ctx.createLinearGradient(0, -4, 0, 4);
+  shaftGrad.addColorStop(0,   '#e8d090');
+  shaftGrad.addColorStop(0.5, '#c8a040');
+  shaftGrad.addColorStop(1,   '#a07020');
+  ctx.fillStyle = shaftGrad;
+  ctx.beginPath();
+  ctx.moveTo(R + pullback,       -3.5);
+  ctx.lineTo(R + pullback + 110, -1.5);
+  ctx.lineTo(R + pullback + 110,  1.5);
+  ctx.lineTo(R + pullback,        3.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cue tip
+  ctx.fillStyle = '#20A0A0';
+  ctx.beginPath();
+  ctx.moveTo(R + pullback - 2, -3);
+  ctx.lineTo(R + pullback,     -3.5);
+  ctx.lineTo(R + pullback,      3.5);
+  ctx.lineTo(R + pullback - 2,  3);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// ─── Aim helper: ghost-ball aiming ────────────────────────────────────────────
+
+/**
+ * Draws the "ghost ball" aiming aid:
+ *   • Red contact point on the target ball
+ *   • Translucent ghost cue ball at the position where the real cue would
+ *     have to be at the moment of contact
+ *   • Dashed line from current cue → ghost cue (the line you should aim along)
+ *   • Green arrow showing the predicted post-collision direction of the target
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{x,y}} cueBall          – the cue ball
+ * @param {{x,y}} targetBall       – red or yellow
+ * @param {{x,y}} contactPoint     – ABSOLUTE coords on the target's surface
+ */
+export function drawAimHelper(ctx, cueBall, targetBall, contactPoint) {
+  // Vector from target center to contact point (length = R, since on surface)
+  const cdx = contactPoint.x - targetBall.x;
+  const cdy = contactPoint.y - targetBall.y;
+
+  // Ghost cue position: 2R from target center, along the contact axis,
+  // on the same side as the contact point (the cue must be on that side).
+  const ghostX = targetBall.x + cdx * 2;
+  const ghostY = targetBall.y + cdy * 2;
+
+  // Predicted post-collision direction of the target ball:
+  // from contact point INTO the target's center, then onward.
+  const tdx = -cdx / R;
+  const tdy = -cdy / R;
+
+  // ── Aim line: from current cue → ghost cue (along outer surfaces) ─────
+  const aimDx = ghostX - cueBall.x;
+  const aimDy = ghostY - cueBall.y;
+  const aimDist = Math.hypot(aimDx, aimDy);
+  if (aimDist > R * 0.5) {
+    const ax = aimDx / aimDist;
+    const ay = aimDy / aimDist;
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = 'rgba(255, 220, 100, 0.65)';
+    ctx.lineWidth   = 1.5;
+    ctx.shadowColor = 'rgba(255, 220, 100, 0.3)';
+    ctx.shadowBlur  = 4;
+    ctx.beginPath();
+    ctx.moveTo(cueBall.x + ax * R, cueBall.y + ay * R);
+    ctx.lineTo(ghostX    - ax * R, ghostY    - ay * R);
+    ctx.stroke();
+    ctx.restore();
+    ctx.setLineDash([]);
+  }
+
+  // ── Ghost cue ball (semi-transparent outline) ─────────────────────────
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(ghostX, ghostY, R, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+  ctx.fill();
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth   = 1.4;
+  ctx.stroke();
+  ctx.restore();
+  ctx.setLineDash([]);
+
+  // Tiny + at ghost cue center
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.lineWidth   = 1;
+  ctx.beginPath();
+  ctx.moveTo(ghostX - 4, ghostY);     ctx.lineTo(ghostX + 4, ghostY);
+  ctx.moveTo(ghostX,     ghostY - 4); ctx.lineTo(ghostX,     ghostY + 4);
+  ctx.stroke();
+  ctx.restore();
+
+  // ── Target post-collision trajectory (green dashed arrow) ─────────────
+  const TARGET_PREVIEW = 90;
+  const tx0 = targetBall.x + tdx * R;
+  const ty0 = targetBall.y + tdy * R;
+  const tx1 = targetBall.x + tdx * (R + TARGET_PREVIEW);
+  const ty1 = targetBall.y + tdy * (R + TARGET_PREVIEW);
+
+  ctx.save();
+  ctx.setLineDash([7, 4]);
+  ctx.strokeStyle = 'rgba(100, 220, 140, 0.75)';
+  ctx.lineWidth   = 1.6;
+  ctx.shadowColor = 'rgba(80, 200, 120, 0.4)';
+  ctx.shadowBlur  = 4;
+  ctx.beginPath();
+  ctx.moveTo(tx0, ty0);
+  ctx.lineTo(tx1, ty1);
+  ctx.stroke();
+  ctx.restore();
+  ctx.setLineDash([]);
+
+  // Arrow head
+  const perpX = -tdy;
+  const perpY =  tdx;
+  ctx.save();
+  ctx.fillStyle = 'rgba(100, 220, 140, 0.85)';
+  ctx.beginPath();
+  ctx.moveTo(tx1, ty1);
+  ctx.lineTo(tx1 - tdx * 9 + perpX * 5, ty1 - tdy * 9 + perpY * 5);
+  ctx.lineTo(tx1 - tdx * 9 - perpX * 5, ty1 - tdy * 9 - perpY * 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // ── Contact point dot on the target ball ──────────────────────────────
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(contactPoint.x, contactPoint.y, 5, 0, Math.PI * 2);
+  ctx.fillStyle   = 'rgba(255, 60, 60, 0.30)';
+  ctx.shadowColor = '#ff4040';
+  ctx.shadowBlur  = 8;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(contactPoint.x, contactPoint.y, 2.8, 0, Math.PI * 2);
+  ctx.fillStyle  = '#d40000';
+  ctx.shadowBlur = 0;
+  ctx.fill();
+  ctx.restore();
+}
+
 // ─── Edit-mode handle (drag indicator) ────────────────────────────────────────
 
 /**

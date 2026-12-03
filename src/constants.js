@@ -17,9 +17,13 @@ export const TABLE_H = TABLE.bottom - TABLE.top;
 export const BALL_RADIUS = 13;
 
 // ─── Physics ──────────────────────────────────────────────────────────────────
+// BALL_RESTITUTION = 1.0 makes the 90° rule EXACT for stun shots:
+//   With no top/back spin, cue ball exits at exactly 90° from object ball's
+//   direction after collision. Real phenolic balls have restitution ≈ 0.96,
+//   which gives ≈ 88°; we idealize to 1.0 for consistent gameplay physics.
 export const FRICTION         = 0.9875;   // velocity multiplier per frame
 export const WALL_RESTITUTION = 0.85;     // energy kept on wall bounce
-export const BALL_RESTITUTION = 0.92;     // energy kept on ball collision
+export const BALL_RESTITUTION = 1.00;     // 1.0 → exact 90° rule for stun shots
 export const MIN_VELOCITY     = 0.08;     // below this → ball stops
 
 // ─── Spin (effe / English) ────────────────────────────────────────────────────
@@ -34,12 +38,12 @@ export const MIN_VELOCITY     = 0.08;     // below this → ball stops
 //   4. Side spin throws the object ball slightly off the natural angle.
 //   5. Off-center hits transfer less forward energy (miscue penalty).
 //
-export const SPIN_FRICTION         = 0.992;  // spin decay per frame (slower than vel)
-export const SPIN_BOUNCE_FACTOR    = 0.45;   // side spin → tangential kick on cushion
-export const SPIN_VERTICAL_BOUNCE  = 0.10;   // top/back spin → bounce energy modifier
-export const SPIN_COLLISION_FOLLOW = 0.55;   // follow/draw strength after ball collision
-export const SPIN_THROW            = 0.08;   // throw effect on object ball
-export const SPIN_ENERGY_LOSS_MAX  = 0.20;   // max forward power loss at full offset
+export const SPIN_FRICTION         = 0.996;  // slower spin decay (real spin lasts seconds)
+export const SPIN_BOUNCE_FACTOR    = 0.40;   // side spin → tangential kick on cushion
+export const SPIN_VERTICAL_BOUNCE  = 0.08;   // top/back spin → bounce energy modifier
+export const SPIN_COLLISION_FOLLOW = 0.50;   // full follow ≈ 50% retention; full draw ≈ -50%
+export const SPIN_THROW            = 0.06;   // subtle throw on object ball (~1-3° in real carom)
+export const SPIN_ENERGY_LOSS_MAX  = 0.12;   // max forward power loss at full offset
 export const MAX_SPIN_OFFSET       = 0.85;   // clamp offset radius (prevent miscue)
 
 // ─── Aiming ───────────────────────────────────────────────────────────────────

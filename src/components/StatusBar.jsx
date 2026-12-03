@@ -9,6 +9,7 @@ export default function StatusBar({ message }) {
     message.startsWith('🎯') ? 'text-score'        :
     message.startsWith('😅') ? 'text-foul'         :
     message.startsWith('✏️') ? 'text-accuracy'     :
+    message.startsWith('↶')  ? 'text-gold'         :
                                'text-status-idle'
 
   return (
