@@ -1,23 +1,13 @@
-/**
- * TargetContactSelector.jsx
- * Two small ball widgets (red + yellow) for selecting the contact point on
- * a target ball.  Click anywhere inside a ball to snap the contact dot to
- * the surface in that direction.
- *
- * Output:  contactPoint = null  OR  { targetId: 'red' | 'yellow', x, y }
- *   where (x, y) is a UNIT vector — point on the ball's surface in normalized
- *   coordinates (x² + y² = 1).
- */
-
-import { useRef } from 'react'
 import { BALL_CONFIGS } from '../constants'
+import {
+  CONTACT_EDGE_STEP, CONTACT_STEPS_PER_BALL, CONTACT_STEP_TOLERANCE, describeBallHit,
+} from '../utils/targetContact.js'
 
-const SIZE       = 78
-const BALL_INSET = 4
-const BALL_SIZE  = SIZE - 2 * BALL_INSET     // 70
-const BALL_R     = BALL_SIZE / 2             // 35
-const DOT_SIZE   = 10
-const DOT_INSET  = 4                         // keep dot a bit inside visible edge
+const PREVIEW_BALL_DIAMETER = 60
+
+function ballGradient({ hi, main, shadow }) {
+  return `radial-gradient(circle at 35% 35%, ${hi} 0%, ${main} 55%, ${shadow} 100%)`
+}
 
 export default function TargetContactSelector({ contactPoint, onChange }) {
   return (
@@ -30,6 +20,8 @@ export default function TargetContactSelector({ contactPoint, onChange }) {
         <BallWidget targetId="red"    contactPoint={contactPoint} onChange={onChange} />
         <BallWidget targetId="yellow" contactPoint={contactPoint} onChange={onChange} />
       </div>
+
+      {contactPoint && <ContactOverlapPreview contactPoint={contactPoint} />}
 
       <div className="text-[11px] text-gold-light text-center min-h-[14px]">
         {describeContact(contactPoint)}
@@ -52,62 +44,85 @@ export default function TargetContactSelector({ contactPoint, onChange }) {
   )
 }
 
+function ContactOverlapPreview({ contactPoint: { targetId, offset } }) {
+  const target = BALL_CONFIGS[targetId]
+  const centerShift = offset * PREVIEW_BALL_DIAMETER / 2
+  const positionClass = 'absolute left-1/2 -translate-x-1/2 motion-safe:transition-[margin-left] motion-safe:duration-100'
+  const discClass = 'absolute top-1/2 size-[var(--preview-ball-diameter)] -translate-y-1/2 rounded-full'
+
+  return (
+    <div
+      role="img"
+      aria-label={`Minh họa ${describeBallHit(offset)} trên ${target.label.toLowerCase()}`}
+      className="relative mt-1 h-[82px] w-[160px] max-w-full overflow-hidden rounded-md bg-[#1a4626]"
+      style={{ '--preview-ball-diameter': `${PREVIEW_BALL_DIAMETER}px` }}
+    >
+      <div
+        className={`${positionClass} ${discClass} shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]`}
+        style={{ marginLeft: -centerShift, background: ballGradient(target) }}
+      />
+      <div
+        className={`${positionClass} inset-y-0 w-[var(--preview-ball-diameter)]`}
+        style={{ marginLeft: centerShift }}
+      >
+        <div className={`${discClass} bg-[radial-gradient(circle_at_35%_28%,#ffffffe0,#f5f5eb99_55%,#c3d3cb60)] ring-1 ring-inset ring-white/40`} />
+        <div className="absolute inset-y-0 left-1/2 w-[3px] -translate-x-1/2 bg-gradient-to-b from-[#fff3cf] to-[#b47d35] opacity-85" />
+        <div className="absolute left-1/2 top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#d83227] ring-1 ring-white/55" />
+      </div>
+    </div>
+  )
+}
+
 function BallWidget({ targetId, contactPoint, onChange }) {
-  const ref      = useRef(null)
-  const cfg      = BALL_CONFIGS[targetId]
+  const cfg = BALL_CONFIGS[targetId]
   const isActive = contactPoint?.targetId === targetId
+  const offset = isActive ? contactPoint.offset : 0
+  const rawStep = offset * CONTACT_STEPS_PER_BALL
+  const value = Math.max(-CONTACT_EDGE_STEP, Math.min(CONTACT_EDGE_STEP, Math.round(rawStep)))
+  const showMarker = isActive && Math.abs(rawStep) <= CONTACT_EDGE_STEP + CONTACT_STEP_TOLERANCE
+  const fraction = describeBallHit(offset)
+  const accessibleValue = offset === 0
+    ? `${fraction}, thẳng tâm`
+    : `${fraction}, cắt ${offset < 0 ? 'trái' : 'phải'}`
 
-  const setFromEvent = (e) => {
-    e.preventDefault()
-    const rect = ref.current.getBoundingClientRect()
-    const src  = e.touches ? e.touches[0] : e
-    const cx   = rect.width  / 2
-    const cy   = rect.height / 2
-    const dx   = src.clientX - rect.left - cx
-    const dy   = src.clientY - rect.top  - cy
-    const d    = Math.hypot(dx, dy)
-    // Snap to surface (unit circle); default to top if exact center
-    const nx = d < 0.5 ? 0  : dx / d
-    const ny = d < 0.5 ? -1 : dy / d
-    onChange({ targetId, x: nx, y: ny })
+  const select = (event) => {
+    const selectedOffset = event.currentTarget.valueAsNumber / CONTACT_STEPS_PER_BALL
+    if (isActive && contactPoint.mode === 'cut' && offset === selectedOffset) return
+    onChange({ targetId, mode: 'cut', offset: selectedOffset })
   }
-
-  // Position of the contact dot (in widget coordinates)
-  const dotR = BALL_R - DOT_INSET
-  const dotX = isActive ? BALL_R + contactPoint.x * dotR : BALL_R
-  const dotY = isActive ? BALL_R + contactPoint.y * dotR : BALL_R
 
   return (
     <div className="flex flex-col items-center gap-1">
-      <div className="relative" style={{ width: SIZE, height: SIZE }}>
+      <div className="relative size-[78px]">
         <div
-          ref={ref}
-          onMouseDown={setFromEvent}
-          onTouchStart={setFromEvent}
-          className={`absolute inset-1 rounded-full cursor-crosshair select-none transition-all ${
+          className={`absolute inset-1 rounded-full transition-opacity ${
             isActive ? 'ring-2 ring-amber-200/60' : 'opacity-75 hover:opacity-100'
           }`}
           style={{
-            background: `radial-gradient(circle at 35% 35%, ${cfg.hi} 0%, ${cfg.main} 55%, ${cfg.shadow} 100%)`,
+            background: ballGradient(cfg),
             boxShadow:  'inset -3px -3px 8px rgba(0,0,0,0.45), inset 2px 2px 4px rgba(255,255,255,0.35), 0 2px 8px rgba(0,0,0,0.5)',
           }}
         >
-          {/* Crosshair */}
-          <span className="absolute left-1/2 top-1 bottom-1 w-px bg-black/15 -translate-x-px pointer-events-none" />
-          <span className="absolute top-1/2 left-1 right-1 h-px bg-black/15 -translate-y-px pointer-events-none" />
-
-          {/* Contact dot */}
-          {isActive && (
-            <span
-              className="absolute rounded-full bg-red-600 pointer-events-none shadow-[0_0_6px_rgba(255,0,0,0.9)]"
-              style={{
-                width:  `${DOT_SIZE}px`,
-                height: `${DOT_SIZE}px`,
-                left:   `${dotX - DOT_SIZE / 2}px`,
-                top:    `${dotY - DOT_SIZE / 2}px`,
-              }}
-            />
-          )}
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-black/50 shadow-[0_1px_0_rgba(255,255,255,0.2)]" />
+          <input
+            type="range"
+            min={-CONTACT_EDGE_STEP}
+            max={CONTACT_EDGE_STEP}
+            step={1}
+            value={value}
+            data-active={showMarker ? '' : undefined}
+            aria-label={`Điểm chạm ${cfg.label.toLowerCase()}`}
+            aria-valuetext={accessibleValue}
+            className="target-contact-range absolute left-1/2 top-1/2 h-11 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-full"
+            onChange={select}
+            onClick={select}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                select(event)
+              }
+            }}
+          />
         </div>
       </div>
       <span className="text-[9px] uppercase tracking-wide text-gold-soft">
@@ -118,10 +133,6 @@ function BallWidget({ targetId, contactPoint, onChange }) {
 }
 
 function describeContact(cp) {
-  if (!cp) return 'Click vào bi để chọn'
-  const ball = cp.targetId === 'red' ? 'Đỏ' : 'Vàng'
-  const v    = cp.y < -0.3 ? 'trên'  : cp.y > 0.3 ? 'dưới' : ''
-  const h    = cp.x < -0.3 ? 'trái'  : cp.x > 0.3 ? 'phải' : ''
-  const dir  = [v, h].filter(Boolean).join(' ') || 'tâm'
-  return `Bi ${ball} · ${dir}`
+  if (!cp) return 'Chọn trên đường ngang'
+  return `${BALL_CONFIGS[cp.targetId].label} · ${describeBallHit(cp.offset)}`
 }

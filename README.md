@@ -1,8 +1,8 @@
-# 🎱 Bida Phăng – Libre Tự Do
+# 🎱 Libre Carom Billiards
 
-Game carom billiards (bida phăng) không lỗ, viết bằng **React + Vite + Canvas API**.
+A pocketless carom billiards game built with **React, Vite, and the Canvas API**.
 
-## Cách chạy
+## Getting Started
 
 ```bash
 cd billiard-game
@@ -10,9 +10,9 @@ npm install
 npm run dev
 ```
 
-Mở trình duyệt tại `http://localhost:5173`
+Open `http://localhost:5173` in your browser.
 
-## Cấu trúc project
+## Project Structure
 
 ```
 billiard-game/
@@ -21,16 +21,16 @@ billiard-game/
 ├── vite.config.js            # Vite + @tailwindcss/vite plugin
 └── src/
     ├── main.jsx              # Entry point
-    ├── App.jsx               # Root component – quản lý game state
-    ├── constants.js          # Hằng số: canvas, physics, ball config
+    ├── App.jsx               # Root component and game state
+    ├── constants.js          # Canvas, physics, and ball constants
     ├── components/
     │   ├── GameCanvas.jsx    # Canvas + game loop + mouse events
-    │   ├── Scoreboard.jsx    # Hiển thị điểm số
-    │   ├── StatusBar.jsx     # Thông báo trạng thái
-    │   ├── Controls.jsx      # Nút Ván Mới
-    │   └── Legend.jsx        # Chú thích bi + hướng dẫn
+    │   ├── Scoreboard.jsx    # Score display
+    │   ├── StatusBar.jsx     # Status messages
+    │   ├── Controls.jsx      # New Game button
+    │   └── Legend.jsx        # Ball legend and instructions
     ├── hooks/
-    │   └── useGameLoop.js    # Custom hook: requestAnimationFrame loop
+    │   └── useGameLoop.js    # Custom requestAnimationFrame hook
     ├── utils/
     │   ├── physics.js        # integrate, wallBounce, resolveCollision…
     │   └── draw.js           # drawTable, drawBall, drawAimGuide…
@@ -38,24 +38,24 @@ billiard-game/
         └── index.css         # Tailwind v4 @import + @theme tokens + reset
 ```
 
-## Tech stack
+## Tech Stack
 
 - **React 18** + **Vite 5**
-- **Tailwind CSS v4** (cấu hình qua `@theme` trong `src/styles/index.css` — không cần `tailwind.config.js`)
-- **Canvas API** cho phần vẽ bàn bida và physics
+- **Tailwind CSS v4**, with `@theme` in `src/styles/index.css` serving in place of `tailwind.config.js`
+- **Canvas API** for rendering the table and simulated ball motion
 
-## Luật chơi (Libre Tự Do)
+## How to Play (Libre)
 
-- Bàn **không có lỗ** (carom billiards)
-- 3 bi: **Bi Trắng** (cue), **Bi Đỏ**, **Bi Vàng**
-- Nhấn & kéo chuột từ bi trắng để nhắm và tích lực
-- Thả chuột để đánh
-- **Ghi điểm**: bi trắng phải chạm đủ **cả hai bi mục tiêu** trong một cú
+- Play on a pocketless carom table.
+- The three balls are the **white cue ball**, **red ball**, and **yellow ball**.
+- Click and drag from the cue ball to aim and build power.
+- Release the mouse button to shoot.
+- Score a point when the cue ball contacts both object balls in one shot.
 
 ## Scripts
 
-| Lệnh              | Mô tả                    |
-|-------------------|--------------------------|
-| `npm run dev`     | Khởi động dev server     |
-| `npm run build`   | Build production         |
-| `npm run preview` | Preview bản build        |
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm run build` | Create a production build |
+| `npm run preview` | Preview the production build |

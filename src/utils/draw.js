@@ -13,7 +13,8 @@ import {
   BALL_RADIUS as R,
   MAX_POWER,
   BALL_CONFIGS,
-} from '../constants';
+} from '../constants.js';
+import { cueExitDirection } from './shotGeometry.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -461,14 +462,42 @@ export function drawAimHelper(ctx, cueBall, ghost, contactPoint) {
   ctx.restore();
 }
 
-/** Draw the cue ball's initial direction from its simulated impact position. */
-export function drawCueExitArrow(ctx, { x, y, vx, vy }) {
-  const previewLength = 90;
-  const speed = Math.hypot(vx, vy);
-  const dx = vx / speed;
-  const dy = vy / speed;
-  const tipX = x + dx * previewLength;
-  const tipY = y + dy * previewLength;
+/** Draw the center-to-center layout rays and their smaller arc. */
+export function drawThreeBallAngleGuide(ctx, geometry) {
+  if (!geometry) return;
+  const { vertex, cue, other, startAngle, sweep } = geometry;
+  const cueDistance = Math.hypot(cue.x - vertex.x, cue.y - vertex.y);
+  const otherDistance = Math.hypot(other.x - vertex.x, other.y - vertex.y);
+  const radius = Math.min(R * 3, Math.min(cueDistance, otherDistance) * 0.8);
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(218, 204, 255, 0.8)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(cue.x, cue.y);
+  ctx.lineTo(vertex.x, vertex.y);
+  ctx.lineTo(other.x, other.y);
+  ctx.stroke();
+
+  if (sweep !== 0) {
+    ctx.strokeStyle = '#daccff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(vertex.x, vertex.y, radius, startAngle, startAngle + sweep, sweep < 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Draw a simulated exit or a direction arrow anchored at the target center. */
+export function drawCueExitArrow(ctx, exit, targetCenter) {
+  const direction = cueExitDirection(exit);
+  if (!direction) return;
+  const { x, y } = targetCenter ?? exit;
+  const path = targetCenter ? null : exit.path;
+  const { x: dx, y: dy } = direction;
+  const points = path ?? [{ x, y }, { x: x + dx * 90, y: y + dy * 90 }];
+  const tip = points.at(-1);
 
   ctx.save();
   ctx.setLineDash([7, 4]);
@@ -477,17 +506,17 @@ export function drawCueExitArrow(ctx, { x, y, vx, vy }) {
   ctx.shadowColor = 'rgba(80, 200, 120, 0.4)';
   ctx.shadowBlur  = 4;
   ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(tipX, tipY);
+  ctx.moveTo(points[0].x, points[0].y);
+  for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
   ctx.stroke();
   ctx.restore();
 
-  const baseX = tipX - dx * 9;
-  const baseY = tipY - dy * 9;
+  const baseX = tip.x - dx * 9;
+  const baseY = tip.y - dy * 9;
   ctx.save();
   ctx.fillStyle = 'rgba(100, 220, 140, 0.85)';
   ctx.beginPath();
-  ctx.moveTo(tipX, tipY);
+  ctx.moveTo(tip.x, tip.y);
   ctx.lineTo(baseX - dy * 5, baseY + dx * 5);
   ctx.lineTo(baseX + dy * 5, baseY - dx * 5);
   ctx.closePath();

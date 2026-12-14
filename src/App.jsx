@@ -11,18 +11,22 @@ import Scoreboard             from './components/Scoreboard'
 import StatusBar              from './components/StatusBar'
 import Controls               from './components/Controls'
 import Legend                 from './components/Legend'
+import ThreeBallAngle         from './components/ThreeBallAngle'
+import ToggleSwitch           from './components/ToggleSwitch'
 import EffeSelector           from './components/EffeSelector'
 import PowerSelector          from './components/PowerSelector'
 import TargetContactSelector  from './components/TargetContactSelector'
 import ShootButton            from './components/ShootButton'
+import { DRAW_PROFILES }      from './utils/cueTip.js'
 
 const IDLE_MSG    = '🎯 Chọn điểm chạm trên bi mục tiêu, chỉnh lực + effe, rồi nhấn "Thục Bi"'
 const ROLLING_MSG = '🎱 Đang chạy…'
-const EDIT_MSG    = '✏️ Đang sắp bi – kéo các bi đến vị trí mong muốn, xong nhấn "Xong"'
+const EDIT_MSG    = '✏️ Kéo bi để sắp thế. Chọn bi trong ô Điểm chạm để xem góc.'
 const UNDO_MSG    = '↶ Đã hoàn tác cú đánh gần nhất'
 const NO_TARGET   = '⚠️ Chọn điểm chạm trên bi đỏ hoặc bi vàng trước khi thục'
 
 const MAX_UNDO = 10
+const exitAngleFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
 
 const cardClass = `
   rounded-xl px-4 py-3
@@ -41,8 +45,13 @@ export default function App() {
   const [resetKey,     setResetKey]     = useState(0)
 
   const [effe,         setEffe]         = useState({ x: 0, y: 0 })
+  const [drawProfile,  setDrawProfile]  = useState(DRAW_PROFILES.STRONG)
   const [power,        setPower]        = useState(70)          // % of MAX_POWER
   const [contactPoint, setContactPoint] = useState(null)
+  const [ballCenters,  setBallCenters]  = useState([])
+  const [showThreeBallAngle, setShowThreeBallAngle] = useState(true)
+  const [showCueExit,  setShowCueExit]  = useState(true)
+  const [cueExitReading, setCueExitReading] = useState(null)
 
   const [shootKey,     setShootKey]     = useState(0)
 
@@ -124,8 +133,14 @@ export default function App() {
     setShootKey(k => k + 1)
   }, [contactPoint])
 
+  const activeTargetId = rolling ? null : contactPoint?.targetId
   const canUndo  = undoCount > 0 && !rolling && !editMode
-  const canShoot = !!contactPoint && !rolling && !editMode
+  const canShoot = !!activeTargetId && !editMode
+  const exitAngle = cueExitReading?.contactPoint === contactPoint
+    && cueExitReading.power === power && cueExitReading.effe === effe
+    && cueExitReading.drawProfile === drawProfile ? cueExitReading.angle : null
+  // Remove floating-point noise before rounding an angle for display.
+  const formattedExitAngle = exitAngle === null ? null : exitAngleFormat.format(Number(exitAngle.toFixed(9)))
 
   return (
     <div className="min-h-screen flex items-start justify-center p-3 select-none">
@@ -163,6 +178,40 @@ export default function App() {
             <div className={cardClass}>
               <Legend />
             </div>
+            <div className={cardClass}>
+              <ThreeBallAngle
+                balls={ballCenters}
+                targetId={activeTargetId}
+                enabled={showThreeBallAngle}
+                onToggle={() => setShowThreeBallAngle(value => !value)}
+              />
+            </div>
+            <div className={cardClass}>
+              <section aria-labelledby="cue-exit-title" className="px-3! py-2!">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 id="cue-exit-title" className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold">
+                    Hướng bi chủ
+                  </h2>
+                  <ToggleSwitch
+                    label="Hiển thị hướng bi chủ sau va chạm"
+                    checked={showCueExit}
+                    onClick={() => setShowCueExit(value => !value)}
+                  />
+                </div>
+                {showCueExit && activeTargetId && (
+                  <div aria-live="polite" className="flex flex-col gap-1">
+                    <p className="text-3xl leading-none font-black tabular-nums text-gold-light">
+                      {formattedExitAngle === null
+                        ? <span aria-label="Chưa có góc ra">—</span>
+                        : `${formattedExitAngle}°`}
+                    </p>
+                    <p className="text-[11px] text-gold">
+                      Trắng – {activeTargetId === 'red' ? 'Đỏ' : 'Vàng'} – Hướng ra
+                    </p>
+                  </div>
+                )}
+              </section>
+            </div>
           </div>
 
           {/* Canvas */}
@@ -175,8 +224,13 @@ export default function App() {
               shootKey={shootKey}
               onShot={handleShot}
               onShotEnd={handleShotEnd}
+              onLayoutChange={setBallCenters}
               effe={effe}
+              drawProfile={drawProfile}
               power={power}
+              showThreeBallAngle={showThreeBallAngle}
+              showCueExit={showCueExit}
+              onCueExitReading={setCueExitReading}
               contactPoint={contactPoint}
               onContactPointChange={setContactPoint}
             />
@@ -188,7 +242,12 @@ export default function App() {
               <PowerSelector value={power} onChange={setPower} />
             </div>
             <div className={cardClass}>
-              <EffeSelector offset={effe} onChange={setEffe} />
+              <EffeSelector
+                offset={effe}
+                onChange={setEffe}
+                drawProfile={drawProfile}
+                onDrawProfileChange={setDrawProfile}
+              />
             </div>
             <div className={cardClass}>
               <TargetContactSelector contactPoint={contactPoint} onChange={setContactPoint} />

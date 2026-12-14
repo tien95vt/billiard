@@ -1,7 +1,7 @@
 /**
  * physics.js
- * Pure physics functions – no React, no canvas, no side-effects.
- * All functions mutate ball objects in-place for performance.
+ * Physics functions shared by live shots and the preview.
+ * The simulation step updates ball objects in place.
  *
  * ════════════════════════════════════════════════════════════════════════════
  * COORDINATE & SPIN CONVENTION  (very important – everything below depends on it)
@@ -11,8 +11,8 @@
  *   Treat z as the "out of plane" axis used only for angular velocity.
  *
  *   ─── Side English (spinX) ────────────────────────────────────────────────
- *   spinX > 0 means RIGHT English (player chích đầu cơ vào BÊN PHẢI bi cái
- *   while aiming forward). The right face of the cue ball is pushed forward,
+ *   spinX > 0 means RIGHT English (the tip strikes the right side of the
+ *   cue ball while aiming forward). The right face of the cue ball is pushed forward,
  *   so the cue ball spins about the z-axis. Working it out:
  *
  *       Cue stick force ≈ F = (0, -F0, 0)  (aimed "up" the screen)
@@ -53,32 +53,43 @@ import {
   MAX_POWER,
   SPIN_ENERGY_LOSS_MAX,
 } from '../constants.js';
+import { CUE_TIP_HEIGHTS, DRAW_PROFILES } from './cueTip.js';
+import { centerDirection } from './shotGeometry.js';
 
-/**
- * Integrate velocity into position, apply rolling friction, decay spin.
- * Clamps velocity to zero below MIN_VELOCITY.
- */
-export function integrate(ball) {
-  ball.x  += ball.vx;
-  ball.y  += ball.vy;
+const BALL_DIAMETER = 2 * R;
+const MAX_IMPACTS_PER_FRAME = 16;
+const DRAW_ANGLE_STEP = Math.PI / 8;
+const MAX_CALIBRATED_MISS = 0.5;
+const CONTACT_TOLERANCE = 1e-9;
+const FIRST_FOLLOW_OFFSET = CUE_TIP_HEIGHTS.find(({ level }) => level === -1).offset;
+const EXIT_CURVE_SEGMENTS = 12;
+const CUSHIONS = [
+  { axis: 'x', velocity: 'vx', limit: TABLE.left + R, outward: -1 },
+  { axis: 'x', velocity: 'vx', limit: TABLE.right - R, outward: 1 },
+  { axis: 'y', velocity: 'vy', limit: TABLE.top + R, outward: -1 },
+  { axis: 'y', velocity: 'vy', limit: TABLE.bottom - R, outward: 1 },
+];
+
+function applyResistance(ball) {
   ball.vx *= FRICTION;
   ball.vy *= FRICTION;
 
-  // Spin decays slower than translational velocity
   if (ball.spinX) ball.spinX *= SPIN_FRICTION;
   if (ball.spinY) ball.spinY *= SPIN_FRICTION;
 
-  if (Math.abs(ball.vx) < MIN_VELOCITY) ball.vx = 0;
-  if (Math.abs(ball.vy) < MIN_VELOCITY) ball.vy = 0;
-
-  if (ball.vx === 0 && ball.vy === 0) {
+  if (Math.hypot(ball.vx, ball.vy) < MIN_VELOCITY) {
+    ball.vx = 0;
+    ball.vy = 0;
     ball.spinX = 0;
     ball.spinY = 0;
+    if (ball.drawCalibration) ball.drawCalibration = null;
+    if (ball.followCalibration) ball.followCalibration = null;
+    if (ball.exitCurve) ball.exitCurve = null;
   }
 }
 
 /**
- * Reflect ball off table cushions.  Returns true if a bounce occurred.
+ * Reflect a ball at the cushion it has just reached.
  *
  * ─── Side spin → tangential kick at the cushion ─────────────────────────────
  * Plug r_contact (the ball's point of contact with the cushion) into
@@ -104,27 +115,19 @@ export function integrate(ball) {
  * Equivalently in billiards parlance: right English curves the ball to the
  * RIGHT of its travel direction after a cushion bounce ("running English").
  */
-export function wallBounce(ball) {
-  const e = WALL_RESTITUTION;
-  let hit = null;
-
-  if (ball.x - R < TABLE.left)   { ball.x = TABLE.left   + R; ball.vx =  Math.abs(ball.vx) * e; hit = 'left';   }
-  if (ball.x + R > TABLE.right)  { ball.x = TABLE.right  - R; ball.vx = -Math.abs(ball.vx) * e; hit = 'right';  }
-  if (ball.y - R < TABLE.top)    { ball.y = TABLE.top    + R; ball.vy =  Math.abs(ball.vy) * e; hit = 'top';    }
-  if (ball.y + R > TABLE.bottom) { ball.y = TABLE.bottom - R; ball.vy = -Math.abs(ball.vy) * e; hit = 'bottom'; }
-
-  if (!hit) return false;
+function bounceOffCushion(ball, { axis, velocity, limit, outward }) {
+  if (ball.drawCalibration) ball.drawCalibration = null;
+  if (ball.followCalibration) ball.followCalibration = null;
+  if (ball.exitCurve) ball.exitCurve = null;
+  ball[axis] = limit;
+  ball[velocity] *= -WALL_RESTITUTION;
 
   // ─── Side spin tangential kick ────────────────────────────────────────────
   if (ball.spinX !== 0) {
-    const speed    = Math.hypot(ball.vx, ball.vy);
+    const speed = Math.hypot(ball.vx, ball.vy);
     const sideKick = ball.spinX * speed * SPIN_BOUNCE_FACTOR;
-
-    if (hit === 'left')   ball.vy -= sideKick;
-    if (hit === 'right')  ball.vy += sideKick;
-    if (hit === 'top')    ball.vx += sideKick;
-    if (hit === 'bottom') ball.vx -= sideKick;
-
+    if (axis === 'x') ball.vy += outward * sideKick;
+    else              ball.vx -= outward * sideKick;
     ball.spinX *= 0.7;  // partially absorbed by cushion friction
   }
 
@@ -132,13 +135,144 @@ export function wallBounce(ball) {
   // Top spin "grips" the cushion → ball comes off slightly faster.
   // Back spin "skids" → ball comes off slightly slower.
   if (ball.spinY !== 0) {
-    const vMod = 1 - ball.spinY * SPIN_VERTICAL_BOUNCE;
-    if (hit === 'left' || hit === 'right')  ball.vx *= vMod;
-    if (hit === 'top'  || hit === 'bottom') ball.vy *= vMod;
+    ball[velocity] *= 1 - ball.spinY * SPIN_VERTICAL_BOUNCE;
     ball.spinY *= 0.85;
   }
+}
 
-  return true;
+function buildDrawCurve(cue, target, entryX, entryY, exitX, exitY, rightAngleMiss) {
+  const turn = exitX * entryY - exitY * entryX;
+  const toTargetX = target.x - cue.x;
+  const toTargetY = target.y - cue.y;
+  const intersection = (exitX * toTargetY - exitY * toTargetX) / turn;
+  const targetAlongExit = toTargetX * exitX + toTargetY * exitY;
+  const distanceAlongExit = (entryX * exitX + entryY * exitY) * intersection - targetAlongExit;
+
+  // Join the target-centered ray when the entry tangent reaches it in a short arc.
+  const joinsTargetLine = intersection > CONTACT_TOLERANCE
+    && intersection <= 2 * BALL_DIAMETER && distanceAlongExit >= 0;
+  const lead = joinsTargetLine ? intersection : R;
+  const tail = Math.max(R, lead / 2);
+  let endX = cue.x + entryX * lead + exitX * tail;
+  let endY = cue.y + entryY * lead + exitY * tail;
+  // These control distances reproduce the original quadratic as a cubic.
+  let entryControlDistance = 2 * lead / 3;
+  let exitControlDistance = 2 * tail / 3;
+
+  if (rightAngleMiss !== null && !joinsTargetLine) {
+    // A fuller cut needs more room to move sideways with a gentler heading change.
+    const run = BALL_DIAMETER * (3 + 2 * (MAX_CALIBRATED_MISS - rightAngleMiss));
+    const rayDistance = run - targetAlongExit;
+    endX = target.x + exitX * rayDistance;
+    endY = target.y + exitY * rayDistance;
+    entryControlDistance = run / 3;
+    exitControlDistance = run / 3;
+  }
+
+  const first = { x: cue.x + entryX * entryControlDistance, y: cue.y + entryY * entryControlDistance };
+  const second = { x: endX - exitX * exitControlDistance, y: endY - exitY * exitControlDistance };
+  return sampleExitCurve(cue, first, second, { x: endX, y: endY }, exitX, exitY);
+}
+
+function sampleExitCurve(start, first, second, end, exitX, exitY) {
+  const points = [];
+
+  for (let i = 1; i <= EXIT_CURVE_SEGMENTS; i++) {
+    const t = i / EXIT_CURVE_SEGMENTS;
+    const s = 1 - t;
+    points.push({
+      x: s ** 3 * start.x + 3 * s * s * t * first.x + 3 * s * t * t * second.x + t ** 3 * end.x,
+      y: s ** 3 * start.y + 3 * s * s * t * first.y + 3 * s * t * t * second.y + t ** 3 * end.y,
+    });
+  }
+
+  return { points, index: 0, exitX, exitY };
+}
+
+function setExitCurveVelocity(ball, speed) {
+  const curve = ball.exitCurve;
+  const point = curve.points[curve.index];
+  if (!point) {
+    ball.vx = curve.exitX * speed;
+    ball.vy = curve.exitY * speed;
+    ball.exitCurve = null;
+    return;
+  }
+
+  const dx = point.x - ball.x;
+  const dy = point.y - ball.y;
+  const length = Math.hypot(dx, dy);
+  ball.vx = dx / length * speed;
+  ball.vy = dy / length * speed;
+}
+
+function drawReferenceAngle(level, miss) {
+  return (4 - level + miss * 8) * DRAW_ANGLE_STEP;
+}
+
+function applyDrawExit(cue, target, draw, tangentX, tangentY, signedMiss) {
+  const miss = Math.abs(signedMiss);
+  if (miss > MAX_CALIBRATED_MISS + CONTACT_TOLERANCE) return;
+
+  const calibratedMiss = Math.min(miss, MAX_CALIBRATED_MISS);
+  const angle = drawReferenceAngle(draw.level, calibratedMiss);
+  const isRightAngle = Math.abs(angle - Math.PI / 2) <= CONTACT_TOLERANCE;
+  const side = miss > CONTACT_TOLERANCE ? Math.sign(signedMiss) : Math.sign(cue.spinX) || 1;
+  const speed = Math.hypot(cue.vx, cue.vy);
+  const along = isRightAngle ? 0 : -Math.cos(angle);
+  const across = isRightAngle ? side : side * Math.sin(angle);
+  const exitX = draw.axisX * along - draw.axisY * across;
+  const exitY = draw.axisY * along + draw.axisX * across;
+  const tangentSpeed = Math.hypot(tangentX, tangentY);
+
+  if (miss <= CONTACT_TOLERANCE || tangentSpeed <= CONTACT_TOLERANCE || speed === 0) {
+    cue.vx = exitX * speed;
+    cue.vy = exitY * speed;
+    return;
+  }
+
+  const rightAngleMiss = isRightAngle ? calibratedMiss : null;
+  cue.exitCurve = buildDrawCurve(cue, target, tangentX / tangentSpeed, tangentY / tangentSpeed, exitX, exitY, rightAngleMiss);
+  setExitCurveVelocity(cue, speed);
+}
+
+function applyFollowExit(cue, target, follow, signedMiss) {
+  const miss = Math.abs(signedMiss);
+  if (miss > MAX_CALIBRATED_MISS + CONTACT_TOLERANCE) return;
+  const centeredStrong = follow.centered && !follow.softStroke;
+  if (centeredStrong && miss <= CONTACT_TOLERANCE) return;
+
+  const calibratedMiss = Math.min(miss, MAX_CALIBRATED_MISS);
+  const halfBallDeflection = follow.softStroke ? Math.PI / 4 : Math.PI / 8;
+  const deflection = centeredStrong
+    ? Math.PI - (drawReferenceAngle(1, calibratedMiss) + DRAW_ANGLE_STEP / 2)
+    : calibratedMiss / MAX_CALIBRATED_MISS * halfBallDeflection;
+  const angle = Math.sign(signedMiss) * deflection;
+  const along = Math.cos(angle);
+  const across = Math.sin(angle);
+  const speed = Math.hypot(cue.vx, cue.vy);
+  const exitX = follow.axisX * along - follow.axisY * across;
+  const exitY = follow.axisY * along + follow.axisX * across;
+
+  if (!centeredStrong && miss > CONTACT_TOLERANCE && speed > 0) {
+    // Ease from the collision position onto the ray through the target at impact.
+    const offsetX = cue.x - target.x;
+    const offsetY = cue.y - target.y;
+    const lateralDistance = Math.abs(exitX * offsetY - exitY * offsetX);
+    const forwardRun = follow.softStroke ? R * (2 + 2 * calibratedMiss) : 3 * R;
+    const run = forwardRun + lateralDistance;
+    const rayDistance = offsetX * exitX + offsetY * exitY + run;
+    const end = { x: target.x + exitX * rayDistance, y: target.y + exitY * rayDistance };
+    const control = run / 3;
+    const first = { x: cue.x + cue.vx / speed * control, y: cue.y + cue.vy / speed * control };
+    const second = { x: end.x - exitX * control, y: end.y - exitY * control };
+    cue.exitCurve = sampleExitCurve(cue, first, second, end, exitX, exitY);
+    setExitCurveVelocity(cue, speed);
+    return;
+  }
+
+  cue.vx = exitX * speed;
+  cue.vy = exitY * speed;
 }
 
 /**
@@ -170,33 +304,37 @@ export function wallBounce(ball) {
  *      (clockwise spin viewed from above), so the friction it exerts on the
  *      object also points UP. ✓
  */
-export function resolveCollision(a, b) {
+function resolveCollision(a, b) {
   const dx    = b.x - a.x;
   const dy    = b.y - a.y;
-  const dist2 = dx * dx + dy * dy;
-  const minD  = R * 2;
-
-  if (dist2 >= minD * minD || dist2 === 0) return false;
-
-  const dist = Math.sqrt(dist2);
+  const dist  = Math.hypot(dx, dy);
+  if (dist === 0) return false;
   const nx   = dx / dist;
   const ny   = dy / dist;
-
-  // Push apart so they no longer overlap
-  const overlap = (minD - dist) * 0.5;
-  a.x -= overlap * nx;
-  a.y -= overlap * ny;
-  b.x += overlap * nx;
-  b.y += overlap * ny;
 
   const dvx = a.vx - b.vx;
   const dvy = a.vy - b.vy;
   const dot = dvx * nx + dvy * ny;
   if (dot <= 0) return false; // already separating
 
+  // Separate any overlap left by manual placement or floating-point error.
+  const overlap = Math.max(0, BALL_DIAMETER - dist) / 2;
+  a.x -= overlap * nx;
+  a.y -= overlap * ny;
+  b.x += overlap * nx;
+  b.y += overlap * ny;
+
   // Save cue's pre-collision velocity for spin effects
   const cue = a.id === 'cue' ? a : (b.id === 'cue' ? b : null);
   const obj = cue ? (cue === a ? b : a) : null;
+  const draw = cue?.drawCalibration;
+  const follow = cue?.followCalibration;
+  const calibration = draw ?? follow;
+  const isCalibrated = calibration && calibration.targetId === obj.id && obj.vx === 0 && obj.vy === 0;
+  if (draw) cue.drawCalibration = null;
+  if (follow) cue.followCalibration = null;
+  if (cue?.exitCurve) cue.exitCurve = null;
+
   let preDirX = 0, preDirY = 0, preSpeed = 0;
   if (cue) {
     preSpeed = Math.hypot(cue.vx, cue.vy);
@@ -215,12 +353,24 @@ export function resolveCollision(a, b) {
 
   // ─── Spin effects on cue ──────────────────────────────────────────────────
   if (cue && preSpeed > 0.1) {
+    const tangentX = cue.vx;
+    const tangentY = cue.vy;
+    // The cue-to-target normal points away from the cue ball's cutting side.
+    const signedMiss = (cue === a ? 1 : -1) * (preDirY * nx - preDirX * ny);
+    const centeredSoftFollow = isCalibrated && follow?.centered && follow.softStroke
+      && Math.abs(signedMiss) <= MAX_CALIBRATED_MISS + CONTACT_TOLERANCE;
     // Follow / draw
-    if (cue.spinY !== 0) {
-      const followKick = -cue.spinY * preSpeed * SPIN_COLLISION_FOLLOW;
+    const collisionSpinY = centeredSoftFollow ? FIRST_FOLLOW_OFFSET : cue.spinY;
+    if (collisionSpinY !== 0) {
+      const followKick = -collisionSpinY * preSpeed * SPIN_COLLISION_FOLLOW;
       cue.vx += preDirX * followKick;
       cue.vy += preDirY * followKick;
       cue.spinY *= 0.3;
+    }
+
+    if (isCalibrated) {
+      if (draw) applyDrawExit(cue, obj, draw, tangentX, tangentY, signedMiss);
+      else applyFollowExit(cue, obj, follow, signedMiss);
     }
 
     // Throw on object ball – tangent is n rotated 90° CW on screen
@@ -247,29 +397,102 @@ export function allStopped(balls) {
   return balls.every(b => b.vx === 0 && b.vy === 0);
 }
 
-/** Advance the balls one frame and record the cue ball's contacts in order. */
-export function stepBalls(balls, touched) {
+/** Find the first approaching contact along the relative motion of a ball pair. */
+function ballImpactTime(a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dvx = b.vx - a.vx;
+  const dvy = b.vy - a.vy;
+  const approach = dx * dvx + dy * dvy;
+  if (approach >= 0) return Infinity;
+
+  const separation = dx * dx + dy * dy - BALL_DIAMETER ** 2;
+  if (separation <= 0) return 0;
+
+  const speedSquared = dvx * dvx + dvy * dvy;
+  const discriminant = approach ** 2 - speedSquared * separation;
+  if (discriminant <= 0) return Infinity;
+
+  return separation / (Math.sqrt(discriminant) - approach);
+}
+
+function nextImpact(balls, remaining) {
+  let next = null;
   for (const ball of balls) {
-    integrate(ball);
-    wallBounce(ball);
+    for (const cushion of CUSHIONS) {
+      const velocity = ball[cushion.velocity];
+      if (velocity * cushion.outward <= 0) continue;
+      const time = Math.max(0, (cushion.limit - ball[cushion.axis]) / velocity);
+      if (time <= remaining && (!next || time < next.time)) {
+        next = { time, ball, cushion };
+      }
+    }
   }
 
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < balls.length; i++) {
-      for (let j = i + 1; j < balls.length; j++) {
-        const a = balls[i];
-        const b = balls[j];
-        if (resolveCollision(a, b)) {
-          if (a.id === 'cue') touched.add(b.id);
-          if (b.id === 'cue') touched.add(a.id);
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i];
+      const b = balls[j];
+      const time = ballImpactTime(a, b);
+      if (time <= remaining && (!next || time < next.time)) {
+        next = { time, a, b };
+      }
+    }
+  }
+
+  for (const ball of balls) {
+    const curve = ball.exitCurve;
+    if (!curve) continue;
+    const waypoint = curve.points[curve.index];
+    const time = distance(ball, waypoint) / Math.hypot(ball.vx, ball.vy);
+    if (time <= remaining && (!next || time < next.time)) {
+      next = { time, ball, waypoint };
+    }
+  }
+  return next;
+}
+
+/** Advance one frame in impact order, recording the cue ball's contacts. */
+export function stepBalls(balls, touched, observeCueEvent) {
+  let remaining = 1;
+  for (let i = 0; i < MAX_IMPACTS_PER_FRAME; i++) {
+    const impact = nextImpact(balls, remaining);
+    const travel = impact?.time ?? remaining;
+    for (const ball of balls) {
+      ball.x += ball.vx * travel;
+      ball.y += ball.vy * travel;
+    }
+    if (!impact) break;
+    remaining -= travel;
+
+    if (impact.cushion) {
+      bounceOffCushion(impact.ball, impact.cushion);
+      if (impact.ball.id === 'cue') observeCueEvent?.(impact.ball, 'cushion');
+    } else if (impact.waypoint) {
+      const { ball, waypoint } = impact;
+      const speed = Math.hypot(ball.vx, ball.vy);
+      ball.x = waypoint.x;
+      ball.y = waypoint.y;
+      ball.exitCurve.index++;
+      setExitCurveVelocity(ball, speed);
+      observeCueEvent?.(ball, 'waypoint');
+    } else {
+      const { a, b } = impact;
+      if (resolveCollision(a, b)) {
+        const cue = a.id === 'cue' ? a : (b.id === 'cue' ? b : null);
+        if (cue) {
+          const targetId = cue === a ? b.id : a.id;
+          touched.add(targetId);
+          observeCueEvent?.(cue, 'ball', targetId);
         }
       }
     }
   }
+
+  for (const ball of balls) applyResistance(ball);
 }
 
-/** Build the initial stroke from the ghost-ball position and cue tip offset. */
-export function createShot(cue, target, contactPoint, power, effe) {
+function aimAtSurface(cue, target, contactPoint) {
   const ghost = {
     x: target.x + contactPoint.x * 2 * R,
     y: target.y + contactPoint.y * 2 * R,
@@ -279,35 +502,124 @@ export function createShot(cue, target, contactPoint, power, effe) {
   const dist = Math.hypot(dx, dy);
   if (dist < R) return null;
 
-  const { x: spinX, y: spinY } = effe ?? { x: 0, y: 0 };
+  return { ghost, dirX: dx / dist, dirY: dy / dist };
+}
+
+function aimAtCutOffset(cue, target, offset) {
+  const dx = target.x - cue.x;
+  const dy = target.y - cue.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist === 0) return null;
+
+  const diameter = 2 * R;
+  const forwardX = dx / dist;
+  const forwardY = dy / dist;
+
+  // The signed miss distance varies from a full hit to one ball diameter.
+  const missDistance = offset * Math.min(dist, diameter);
+  const sin = missDistance / dist;
+  const cos = Math.sqrt(1 - sin * sin);
+  const dirX = forwardX * cos - forwardY * sin;
+  const dirY = forwardY * cos + forwardX * sin;
+
+  // Take the near intersection with the target's collision circle.
+  const travel = dist * cos - Math.sqrt(diameter ** 2 - missDistance ** 2);
+  const ghost = { x: cue.x + dirX * travel, y: cue.y + dirY * travel };
+  return { ghost, dirX, dirY };
+}
+
+/** Project a direct table selection onto the horizontal contact control. */
+export function projectContactOffset(cue, target, contactPoint) {
+  const aim = aimAtSurface(cue, target, contactPoint);
+  if (!aim) return 0;
+
+  const dx = target.x - cue.x;
+  const dy = target.y - cue.y;
+  const offset = (dx * aim.dirY - dy * aim.dirX) / (2 * R);
+  return Math.max(-1, Math.min(1, offset));
+}
+
+/** Build the initial stroke from the selected aim and cue tip offset. */
+export function createShot(cue, target, contactPoint, power, effe, drawProfile = DRAW_PROFILES.STRONG) {
+  const aim = contactPoint.mode === 'cut'
+    ? aimAtCutOffset(cue, target, contactPoint.offset)
+    : aimAtSurface(cue, target, contactPoint);
+  if (!aim) return null;
+
+  const { ghost, dirX, dirY } = aim;
+  const contact = { x: (target.x + ghost.x) / 2, y: (target.y + ghost.y) / 2 };
+  const { x: spinX, y: selectedSpinY } = effe ?? { x: 0, y: 0 };
+  const selectedHeight = CUE_TIP_HEIGHTS.find(height => height.offset === selectedSpinY);
+  const isSoftStroke = drawProfile === DRAW_PROFILES.SOFT;
+  const effectiveLevel = isSoftStroke && selectedHeight?.level > 0
+    ? Math.max(0, selectedHeight.level - 2)
+    : selectedHeight?.level;
+  const spinY = CUE_TIP_HEIGHTS.find(height => height.level === effectiveLevel)?.offset ?? selectedSpinY;
+  const isFollow = selectedHeight?.level < 0;
+  const isCentered = selectedHeight?.level === 0;
+  const axis = effectiveLevel > 0 || isFollow || isCentered ? centerDirection(cue, target) : null;
+  const calibration = axis && {
+    targetId: target.id,
+    axisX: axis.x,
+    axisY: axis.y,
+  };
+  const drawCalibration = calibration && effectiveLevel > 0 ? { ...calibration, level: effectiveLevel } : null;
+  const followCalibration = calibration && (isFollow || isCentered) ? {
+    ...calibration,
+    centered: isCentered,
+    softStroke: isSoftStroke,
+  } : null;
   const energyFactor = 1 - Math.hypot(spinX, spinY) * SPIN_ENERGY_LOSS_MAX;
   const rawPower = power / 100 * MAX_POWER;
   const speed = rawPower * energyFactor;
-  const dirX = dx / dist;
-  const dirY = dy / dist;
 
   return {
-    ghost, dirX, dirY, rawPower,
-    motion: { vx: dirX * speed, vy: dirY * speed, spinX, spinY },
+    ghost, contact, dirX, dirY, rawPower,
+    motion: { vx: dirX * speed, vy: dirY * speed, spinX, spinY, drawCalibration, followCalibration, exitCurve: null },
   };
 }
 
-/** Read the cue's outgoing motion from the same frame the live game would draw. */
+/** Preview the cue ball using the same collision and motion steps as play. */
 export function predictCueExit(balls, shot, targetId) {
   const simulated = balls.map(ball => ({ ...ball }));
   const cue = simulated.find(ball => ball.id === 'cue');
   Object.assign(cue, shot.motion);
   const touched = new Set();
+  let exit = null;
+  let path = null;
+  let pathEnded = false;
+
+  function appendPosition(ball) {
+    if (distance(path.at(-1), ball) > CONTACT_TOLERANCE) {
+      path.push({ x: ball.x, y: ball.y });
+    }
+  }
+
+  function observe(ball, event, otherId) {
+    if (path) {
+      if (!pathEnded) {
+        appendPosition(ball);
+        pathEnded = event !== 'waypoint';
+      }
+    } else if (event === 'ball' && otherId === targetId && touched.size === 1 && ball.exitCurve) {
+      path = [{ x: ball.x, y: ball.y }];
+    }
+  }
 
   while (!allStopped(simulated)) {
-    stepBalls(simulated, touched);
-    if (touched.size === 0) continue;
+    stepBalls(simulated, touched, observe);
+    const stopped = cue.vx === 0 && cue.vy === 0;
 
-    const [firstContact] = touched;
-    if (firstContact !== targetId) return null;
-    if (Math.abs(cue.vx) < MIN_VELOCITY && Math.abs(cue.vy) < MIN_VELOCITY) return null;
-
-    return { x: cue.x, y: cue.y, vx: cue.vx, vy: cue.vy };
+    if (!exit && touched.size > 0) {
+      const [firstContact] = touched;
+      if (firstContact !== targetId) return null;
+      exit = { x: cue.x, y: cue.y, vx: cue.vx, vy: cue.vy };
+      if (!path) return stopped ? null : exit;
+    }
+    if (path && (pathEnded || stopped)) {
+      if (!pathEnded) appendPosition(cue);
+      return path.length > 1 ? { ...exit, path } : null;
+    }
   }
 
   return null;

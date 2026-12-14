@@ -97,3 +97,46 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
+
+/* Target contact slider. Account for the thumb inset so its center can reach either edge. */
+input.target-contact-range {
+  --contact-thumb-size: 12px;
+  appearance: none;
+  width: calc(100% + var(--contact-thumb-size));
+  background: transparent;
+  touch-action: pan-y;
+}
+
+input.target-contact-range:focus-visible {
+  outline: 2px solid var(--color-gold-light);
+  outline-offset: 2px;
+}
+
+input.target-contact-range::-moz-range-track {
+  background: transparent;
+}
+
+input.target-contact-range::-webkit-slider-thumb {
+  width: var(--contact-thumb-size);
+  height: var(--contact-thumb-size);
+  background: #fff4d2;
+  border-color: var(--color-wood-dark);
+  cursor: ew-resize;
+}
+
+input.target-contact-range::-moz-range-thumb {
+  width: var(--contact-thumb-size);
+  height: var(--contact-thumb-size);
+  box-sizing: border-box;
+  background: #fff4d2;
+  border-color: var(--color-wood-dark);
+  cursor: ew-resize;
+}
+
+input.target-contact-range:not([data-active])::-webkit-slider-thumb {
+  opacity: 0;
+}
+
+input.target-contact-range:not([data-active])::-moz-range-thumb {
+  opacity: 0;
+}

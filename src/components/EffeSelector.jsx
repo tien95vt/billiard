@@ -1,114 +1,70 @@
-/**
- * EffeSelector.jsx
- * Lets the player choose the contact point on the cue ball.
- *
- * Output:  offset = { x, y } in [-1, 1]
- *   y < 0  → top spin   (follow / "đẩy")
- *   y > 0  → back spin  (draw  / "rút")
- *   x < 0  → left English
- *   x > 0  → right English
- *
- * The contact point is clamped to MAX_SPIN_OFFSET to mimic the miscue
- * limit in real billiards (hitting too far off-center makes the cue slip).
- */
-
-import { useRef, useCallback } from 'react'
+import { useEffect } from 'react'
 import { MAX_SPIN_OFFSET } from '../constants'
+import {
+  CUE_SIDE_SPIN_LEVELS, CUE_TIP_HEIGHTS, DRAW_PROFILES, isValidCueTip, nearestCueTip,
+} from '../utils/cueTip'
 
-const OUTER       = 110           // overall component size
-const BALL_INSET  = 6             // matches Tailwind `inset-1.5`
-const BALL_SIZE   = OUTER - 2 * BALL_INSET   // 98
-const BALL_R      = BALL_SIZE / 2            // ball radius in its own coord system (49)
-const UNIT_R      = BALL_R - 8               // "1.0" offset maps to this radius (41 px)
-const DOT_SIZE    = 12
+const GUIDE_POINT = 'pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#73695d]'
+const SELECT_ROW = 'grid grid-cols-[55px_minmax(0,1fr)] items-center gap-2 text-[11px] text-gold-light'
+const SELECT_CONTROL = 'min-h-7 w-full cursor-pointer rounded-md border border-wood-border bg-wood-dark text-gold-light focus-visible:outline focus-visible:outline-gold-light'
 
-export default function EffeSelector({ offset, onChange }) {
-  const ref = useRef(null)
-  const dragging = useRef(false)
+export default function EffeSelector({ offset, onChange, drawProfile, onDrawProfileChange }) {
+  const tip = nearestCueTip(offset.x, offset.y)
+  const { x, y } = tip
+  const height = CUE_TIP_HEIGHTS.find(option => option.offset === y).level
+  const side = CUE_SIDE_SPIN_LEVELS.find(option => option.offset === x).level
+  const selection = [height && heightName(height), side && sideSpinName(side)].filter(Boolean)
 
-  const setFromEvent = useCallback((e) => {
-    const rect = ref.current.getBoundingClientRect()
-    const src  = e.touches ? e.touches[0] : e
-    const cx = rect.width  / 2
-    const cy = rect.height / 2
-    const px = (src.clientX - rect.left - cx) / UNIT_R
-    const py = (src.clientY - rect.top  - cy) / UNIT_R
-    const mag = Math.hypot(px, py)
-    let x = px, y = py
-    if (mag > MAX_SPIN_OFFSET) {
-      x = (px / mag) * MAX_SPIN_OFFSET
-      y = (py / mag) * MAX_SPIN_OFFSET
-    }
-    onChange({ x, y })
-  }, [onChange])
-
-  const handleDown = (e) => { e.preventDefault(); dragging.current = true;  setFromEvent(e) }
-  const handleMove = (e) => { if (dragging.current) { e.preventDefault(); setFromEvent(e) } }
-  const handleUp   = ()  => { dragging.current = false }
-
-  // ── Dot position, in ball-div coords ──────────────────────────────────────
-  const dotX = BALL_R + offset.x * UNIT_R
-  const dotY = BALL_R + offset.y * UNIT_R
+  useEffect(() => {
+    if (x !== offset.x || y !== offset.y) onChange(tip)
+  }, [offset, onChange, tip, x, y])
 
   return (
-    <div className="flex flex-col items-center gap-1.5">
+    <div className="flex w-full flex-col items-center gap-2">
       <div className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold-muted">
-        Effe
+        Ép phê
       </div>
 
-      <div className="relative" style={{ width: OUTER, height: OUTER }}>
-        {/* Cardinal labels around the ball */}
-        <span className="absolute left-1/2 -translate-x-1/2 -top-0.5  text-[9px] uppercase tracking-wide text-gold-soft pointer-events-none">Cao</span>
-        <span className="absolute left-1/2 -translate-x-1/2 -bottom-0.5 text-[9px] uppercase tracking-wide text-gold-soft pointer-events-none">Thấp</span>
-        <span className="absolute top-1/2 -translate-y-1/2 -left-1   text-[9px] uppercase tracking-wide text-gold-soft pointer-events-none">T</span>
-        <span className="absolute top-1/2 -translate-y-1/2 -right-1  text-[9px] uppercase tracking-wide text-gold-soft pointer-events-none">P</span>
+      <CueTipDiagram tip={tip} onChange={onChange} />
 
-        {/* Ball */}
-        <div
-          ref={ref}
-          onMouseDown={handleDown}
-          onMouseMove={handleMove}
-          onMouseUp={handleUp}
-          onMouseLeave={handleUp}
-          onTouchStart={handleDown}
-          onTouchMove={handleMove}
-          onTouchEnd={handleUp}
-          className="
-            absolute inset-1.5 rounded-full cursor-crosshair select-none
-            bg-[radial-gradient(circle_at_35%_35%,_#ffffff_0%,_#e8e8e8_55%,_#a8a8a8_100%)]
-            shadow-[inset_-3px_-3px_8px_rgba(0,0,0,0.25),inset_2px_2px_4px_rgba(255,255,255,0.7),0_2px_8px_rgba(0,0,0,0.5)]
-          "
-        >
-          {/* Crosshair */}
-          <span className="absolute left-1/2 top-0 bottom-0 w-px bg-black/15 -translate-x-px pointer-events-none" />
-          <span className="absolute top-1/2 left-0 right-0 h-px bg-black/15 -translate-y-px pointer-events-none" />
-
-          {/* Contact dot */}
-          <span
-            className="absolute rounded-full bg-red-600 pointer-events-none shadow-[0_0_6px_rgba(255,0,0,0.6)]"
-            style={{
-              width:  `${DOT_SIZE}px`,
-              height: `${DOT_SIZE}px`,
-              left:   `${dotX - DOT_SIZE / 2}px`,
-              top:    `${dotY - DOT_SIZE / 2}px`,
-              transition: dragging.current ? 'none' : 'left 0.12s, top 0.12s',
-            }}
-          />
-        </div>
+      <div className="flex w-full flex-col gap-1.5">
+        <label className={SELECT_ROW}>
+          <span>Kiểu tay</span>
+          <select
+            value={drawProfile}
+            onChange={event => onDrawProfileChange(event.target.value)}
+            className={SELECT_CONTROL}
+          >
+            <option value={DRAW_PROFILES.STRONG}>Tay gân</option>
+            <option value={DRAW_PROFILES.SOFT}>Tay cu lê</option>
+          </select>
+        </label>
+        <TipLevelSelect
+          label="Mũi cơ"
+          levels={CUE_TIP_HEIGHTS}
+          value={y}
+          otherOffset={x}
+          describe={heightName}
+          onChange={nextY => onChange({ x, y: nextY })}
+        />
+        <TipLevelSelect
+          label="Phê ngang"
+          levels={CUE_SIDE_SPIN_LEVELS}
+          value={x}
+          otherOffset={y}
+          describe={sideSpinName}
+          onChange={nextX => onChange({ x: nextX, y })}
+        />
       </div>
 
-      {/* Description */}
-      <div className="text-[11px] text-gold-light text-center min-h-[14px] tabular-nums">
-        {describeOffset(offset)}
+      <div className="text-center text-[11px] text-gold-light" aria-live="polite">
+        {selection.join(' · ') || 'Tâm'}
       </div>
 
       <button
+        type="button"
         onClick={() => onChange({ x: 0, y: 0 })}
-        className="
-          text-[10px] tracking-wide px-2.5 py-1 rounded-md
-          bg-wood-dark/70 text-gold-dim border border-wood-divider
-          hover:bg-wood-dark hover:text-gold-light transition-colors cursor-pointer
-        "
+        className="cursor-pointer rounded-md border border-wood-divider bg-wood-dark/70 px-2.5 py-1 text-[10px] tracking-wide text-gold-dim transition-colors hover:text-gold-light"
       >
         ⊙ Tâm
       </button>
@@ -116,14 +72,82 @@ export default function EffeSelector({ offset, onChange }) {
   )
 }
 
-/** Human-readable description of the current spin selection */
-function describeOffset({ x, y }) {
-  const mag = Math.hypot(x, y)
-  if (mag < 0.08) return 'Tâm — không xoáy'
+function CueTipDiagram({ tip, onChange }) {
+  function selectFromPointer(event) {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const x = 2 * (event.clientX - bounds.left) / bounds.width - 1
+    const y = 2 * (event.clientY - bounds.top) / bounds.height - 1
+    onChange(nearestCueTip(x, y))
+  }
 
-  const v = y < -0.18 ? 'Cao'  : y > 0.18 ? 'Thấp' : ''
-  const h = x < -0.18 ? 'Trái' : x > 0.18 ? 'Phải' : ''
-  const parts = [v, h].filter(Boolean).join(' · ')
-  const pct = Math.round(mag * 100)
-  return parts ? `${parts} (${pct}%)` : `Lệch ${pct}%`
+  return (
+    <div className="flex flex-col items-center gap-0.5">
+      <span className="text-[9px] font-medium uppercase tracking-wide text-gold-dim">Cu lê</span>
+      <div
+        role="img"
+        aria-label="Vị trí đầu cơ trên bi trắng"
+        className="relative size-36 cursor-crosshair touch-none select-none rounded-full bg-[radial-gradient(circle_at_35%_30%,#fff_0%,#eaeae4_58%,#aeaea8_100%)] shadow-[0_2px_8px_rgba(0,0,0,0.4),inset_0_0_0_1px_rgba(255,255,255,0.45)]"
+        onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          selectFromPointer(event)
+        }}
+        onPointerMove={event => {
+          if (event.isPrimary && event.currentTarget.hasPointerCapture(event.pointerId)) selectFromPointer(event)
+        }}
+      >
+        <span
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-[#81786b]/50"
+          style={{ width: `${MAX_SPIN_OFFSET * 100}%`, height: `${MAX_SPIN_OFFSET * 100}%` }}
+        />
+        <span className="pointer-events-none absolute inset-x-[8%] top-1/2 h-px bg-[#81786b]/45" />
+        <span className="pointer-events-none absolute inset-y-[8%] left-1/2 w-px bg-[#81786b]/45" />
+        {CUE_TIP_HEIGHTS.map(({ offset: y }) => (
+          <span key={y} className={GUIDE_POINT} style={pointStyle(0, y)} />
+        ))}
+        {CUE_SIDE_SPIN_LEVELS.filter(({ offset: x }) => x !== 0).map(({ offset: x }) => (
+          <span key={x} className={GUIDE_POINT} style={pointStyle(x, 0)} />
+        ))}
+        <span
+          className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#c92424] ring-2 ring-white/90"
+          style={pointStyle(tip.x, tip.y)}
+        />
+      </div>
+      <span className="text-[9px] font-medium uppercase tracking-wide text-gold-dim">Trô</span>
+    </div>
+  )
+}
+
+function TipLevelSelect({ label, levels, value, otherOffset, describe, onChange }) {
+  return (
+    <label className={SELECT_ROW}>
+      <span>{label}</span>
+      <select
+        value={value}
+        onChange={event => onChange(Number(event.target.value))}
+        className={SELECT_CONTROL}
+      >
+        {levels.map(({ level, offset }) => (
+          <option key={level} value={offset} disabled={!isValidCueTip(offset, otherOffset)}>
+            {describe(level)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+function pointStyle(x, y) {
+  return { left: `${50 + x * 50}%`, top: `${50 + y * 50}%` }
+}
+
+function heightName(level) {
+  if (level === 0) return 'Ngang tâm'
+  return `${level < 0 ? 'Cu lê' : 'Trô'} mũi ${Math.abs(level)}`
+}
+
+function sideSpinName(level) {
+  if (level === 0) return 'Không phê ngang'
+  const magnitude = String(Math.abs(level)).replace('.', ',')
+  return `Phê ${level < 0 ? 'trái' : 'phải'} ${magnitude}`
 }
