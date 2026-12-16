@@ -61,9 +61,10 @@ export default function App() {
   const [undoCount, setUndoCount] = useState(0)
   const [undoKey,   setUndoKey]   = useState(0)
 
-  const handleShot = useCallback((ballsSnapshot) => {
+  const handleShot = useCallback((ballsSnapshot, shotContact) => {
     undoStack.current.push({
       balls:   ballsSnapshot,
+      contactPoint: { ...shotContact },
       score,
       shots,
       hiScore,
@@ -122,6 +123,7 @@ export default function App() {
     setHiScore(snap.hiScore)
     setStatus(UNDO_MSG)
     restoreBallsRef.current = snap.balls
+    setContactPoint(snap.contactPoint)
     setUndoKey(k => k + 1)
   }, [])
 

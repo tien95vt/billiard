@@ -59,7 +59,7 @@ function snapshotBallCenters(balls) {
  * @param {number}  props.undoKey
  * @param {{current: Array}} props.undoBallsRef
  * @param {number}  props.shootKey            – bump to fire the shot
- * @param {Function} props.onShot             – called with snapshot[] when a shot fires
+ * @param {Function} props.onShot             – called with the pre-shot ball centers and selected contact
  * @param {Function} props.onShotEnd          – called with { scored } when balls stop
  * @param {Function} props.onLayoutChange     – called with the current ball centers outside a shot
  * @param {{x,y}}   props.effe                – cue-ball spin offset
@@ -169,9 +169,8 @@ export default function GameCanvas({
     g.touched    = new Set();
     g.phase      = 'aim';
     g.aimPreview = null;
-    onContactPointChange?.(null);
     onLayoutChange?.(snapshotBallCenters(g.balls));
-  }, [undoKey, undoBallsRef, onLayoutChange, onContactPointChange]);
+  }, [undoKey, undoBallsRef, onLayoutChange]);
 
   // ── Fire the shot when shootKey changes ────────────────────────────────
   useEffect(() => {
@@ -198,7 +197,7 @@ export default function GameCanvas({
     g.aimPreview = null;
     onContactPointChange?.(null);
 
-    onShot(snapshot);
+    onShot(snapshot, cp);
   }, [shootKey]);
 
   // ── Render ────────────────────────────────────────────────────────────
@@ -292,8 +291,8 @@ export default function GameCanvas({
     }
   }, [onShotEnd, onLayoutChange]);
 
-  useGameLoop(() => {
-    tick();
+  useGameLoop((ticks) => {
+    for (let index = 0; index < ticks; index++) tick();
     render();
   });
 

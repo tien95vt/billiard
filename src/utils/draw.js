@@ -164,17 +164,7 @@ export function drawTable(ctx) {
 }
 
 /**
- * Draw rail sights ("rom" / diamonds) on the wood frame surrounding the felt.
- *
- * Carom convention:
- *   • Long rails (top & bottom) carry 7 visible sights, dividing the rail
- *     into 8 equal segments → corners count as 0 and 8.
- *   • Short rails (left & right) carry 3 visible sights, dividing them
- *     into 4 equal segments → corners count as 0 and 4.
- *   • Each segment is the SAME physical distance (≈ table_long / 8 == table_short / 4
- *     on a true 2:1 carom table), but the absolute deflection caused by side
- *     spin scales with how far the ball travels — so spin counted in nút on
- *     the SHORT rail is ~2× the same spin counted on the LONG rail.
+ * Draw numbered rail sights and unnumbered sights at both ends of each rail.
  */
 function drawDiamonds(ctx) {
   // Centers of each wood-frame band (between cushion edge and canvas edge)
@@ -184,7 +174,12 @@ function drawDiamonds(ctx) {
   const railLeftX   = (TABLE.left   - cushionPad) / 2;
   const railRightX  = CW - (CW - TABLE.right - cushionPad) / 2;
 
-  // ── Long rails (top & bottom): 7 visible sights at i/8, i = 1..7 ─────────
+  drawSightDiamond(ctx, TABLE.left, railTopY);
+  drawSightDiamond(ctx, TABLE.right, railTopY);
+  drawSightDiamond(ctx, TABLE.left, railBottomY);
+  drawSightDiamond(ctx, TABLE.right, railBottomY);
+
+  // ── Long rails (top & bottom): 7 numbered sights at i/8, i = 1..7 ────────
   for (let i = 1; i <= 7; i++) {
     const x = TABLE.left + (i / 8) * TW;
     drawSightDiamond(ctx, x, railTopY);
@@ -193,7 +188,12 @@ function drawDiamonds(ctx) {
     drawSightNumber(ctx, i, x, railBottomY - 11);
   }
 
-  // ── Short rails (left & right): 3 visible sights at i/4, i = 1..3 ────────
+  drawSightDiamond(ctx, railLeftX, TABLE.top);
+  drawSightDiamond(ctx, railRightX, TABLE.top);
+  drawSightDiamond(ctx, railLeftX, TABLE.bottom);
+  drawSightDiamond(ctx, railRightX, TABLE.bottom);
+
+  // ── Short rails (left & right): 3 numbered sights at i/4, i = 1..3 ────────
   for (let i = 1; i <= 3; i++) {
     const y = TABLE.top + (i / 4) * TH;
     drawSightDiamond(ctx, railLeftX,  y);

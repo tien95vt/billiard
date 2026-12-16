@@ -22,7 +22,7 @@ The red and yellow controls SHALL each show a horizontal line through the ball c
 
 ### Requirement: The horizontal selection is relative to the cue ball
 
-The midpoint SHALL aim through both ball centers. Left and right SHALL be relative to the view from the cue ball. The selector SHALL offer exact fractions of 1, 15/16, 7/8, 13/16, 3/4, 11/16, 5/8, 9/16, and 1/2 from center to either edge. The readout SHALL display the reduced ball-hit fraction.
+The midpoint SHALL aim through both ball centers. Left and right SHALL be relative to the view from the cue ball. The selector SHALL offer exact fractions of 1, 15/16, 7/8, 13/16, 3/4, 11/16, 5/8, 9/16, 1/2, 1/3, 1/4, and 1/8, ordered from center to either edge. The readout SHALL display the reduced ball-hit fraction.
 
 #### Scenario: Aim at a target on a diagonal
 
@@ -32,8 +32,7 @@ The midpoint SHALL aim through both ball centers. Left and right SHALL be relati
 #### Scenario: Aim for a thinner cut
 
 - **WHEN** the player selects a position near either edge of the horizontal selector
-- **THEN** the selection snaps to the nearest fraction and the edge represents a half-ball hit
-- **AND** the halfway and quarter-way positions from center to edge represent three-quarters and seven-eighths respectively
+- **THEN** the selection snaps to one of the available fractions and the edge represents a one-eighth-ball hit
 
 #### Scenario: Read the selected thickness
 
@@ -43,13 +42,19 @@ The midpoint SHALL aim through both ball centers. Left and right SHALL be relati
 
 #### Scenario: Nudge a contact by one sixteenth
 
-- **WHEN** the player presses an arrow key on a target control and there is an available step in that direction
+- **WHEN** the player presses an arrow key on a target control and both neighboring presets are at least half a ball
 - **THEN** the selected signed offset changes by exactly 1/16 of a ball diameter
 - **AND** the overlap diagram and preview use that offset for the selected cut side
 
+#### Scenario: Nudge a contact through the thin-cut steps
+
+- **WHEN** the player uses the arrow keys to move outward from half a ball on either side
+- **THEN** the selector advances in order through 1/3, 1/4, and 1/8 and reverses that order when moving inward
+- **AND** the aiming geometry and overlap illustration use the exact selected fraction, including one third
+
 ### Requirement: The aim and shot share the selected contact
 
-The game SHALL use the same aiming geometry for the ghost ball, cue exit preview, and fired shot. Direct table selection SHALL retain the surface selection, show the nearest sixteenth as an approximation when needed, and highlight the nearest control position when the offset is in range. A nonzero hit that would round to zero SHALL read as thinner than 1/16.
+The game SHALL use the same aiming geometry for the ghost ball, cue exit preview, and fired shot. Direct table selection SHALL retain the surface selection, show the closest fraction among the sixteenths and one third as an approximation when needed, and highlight the closest available control position when the offset is in range. A nonzero hit that would round to zero SHALL read as thinner than 1/16.
 
 #### Scenario: Fire a shot from the horizontal selection
 
@@ -60,7 +65,7 @@ The game SHALL use the same aiming geometry for the ghost ball, cue exit preview
 
 - **WHEN** the player selects a contact on a red or yellow ball on the table
 - **THEN** the table uses that contact and the matching control shows its ball-hit fraction
-- **AND** a contact thinner than a half-ball hit keeps the target selected without showing a misleading mark on the selector
+- **AND** a contact thinner than a one-eighth-ball hit keeps the target selected without showing a misleading mark on the selector
 
 ### Requirement: The contact controls illustrate projected overlap
 
@@ -81,3 +86,23 @@ The game SHALL show one illustration beneath the red and yellow controls when a 
 
 - **WHEN** the contact selection is cleared
 - **THEN** the illustration disappears
+
+### Requirement: Undo restores the shot's selected contact
+
+Each undoable shot SHALL store the contact used to fire it. Undo SHALL restore that contact with the pre-shot layout so the player can repeat the aim.
+
+#### Scenario: Undo a shot aimed with the horizontal selector
+
+- **WHEN** the player fires from a horizontal contact selection and undoes the completed shot
+- **THEN** the game restores the target, exact thickness, and cut side
+- **AND** the contact illustration and enabled aim guides use the restored selection and layout
+
+#### Scenario: Undo a shot aimed directly on the table
+
+- **WHEN** the player fires using a contact selected directly on an object ball and undoes the completed shot
+- **THEN** the game restores the same surface aim on the same target and its contact readout
+
+#### Scenario: Undo two shots with different contacts
+
+- **WHEN** the player fires two shots with different contacts and undoes both shots in order
+- **THEN** each undo restores the contact saved for that shot, even if a different contact was selected since the shot finished

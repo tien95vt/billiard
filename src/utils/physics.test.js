@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  BALL_RADIUS, FRICTION, MAX_POWER, SPIN_BOUNCE_FACTOR, SPIN_ENERGY_LOSS_MAX,
+  BALL_RADIUS, BALL_RESTITUTION, CLOTH_DECELERATION, MAX_POWER, SPIN_ENERGY_LOSS_MAX,
+  SPIN_THROW, TABLE_W,
   SPIN_FRICTION, SPIN_VERTICAL_BOUNCE, TABLE, WALL_RESTITUTION, getInitialBalls,
 } from '../constants.js';
-import { CUE_TIP_HEIGHTS, DRAW_PROFILES } from './cueTip.js';
+import { CUE_SIDE_SPIN_LEVELS, CUE_TIP_HEIGHTS, DRAW_PROFILES } from './cueTip.js';
 import { allStopped, createShot, predictCueExit, projectContactOffset, stepBalls } from './physics.js';
 import { centerDirection, cueExitDirection, measureCueExitAngle, measureThreeBallAngle } from './shotGeometry.js';
+import { CONTACT_EDGE_STEP, contactOffsetAtStep } from './targetContact.js';
 
 function ball(id, x, y) {
   return { id, x, y, vx: 0, vy: 0, spinX: 0, spinY: 0 };
@@ -40,7 +42,124 @@ function traceShot(balls, shot) {
   return { cue, events, touched };
 }
 
-test('a stun cut sends the cue ball along the tangent to the impact', () => {
+test('doubling launch speed quadruples free roll distance and stopping occurs before unreachable contact', () => {
+  const cue = ball('cue', 200, 250);
+  const farTarget = ball('red', 420, 250);
+  const cut = { mode: 'cut', offset: 0 };
+  const shots = [10, 20].map(power => createShot(cue, farTarget, cut, power, { x: 0, y: 0 }));
+  const [slow, fast] = shots.map(shot => traceShot([cue, farTarget], shot));
+  const freeDistance = slow.cue.x - cue.x;
+  assert.equal(slow.touched.size + fast.touched.size, 0);
+  assertNear(freeDistance, shots[0].motion.vx ** 2 / (2 * CLOTH_DECELERATION));
+  assertNear(fast.cue.x - cue.x, 4 * freeDistance);
+  const full = createShot(cue, farTarget, cut, 100);
+  assertNear(full.motion.vx ** 2 / (2 * CLOTH_DECELERATION), 5 * TABLE_W);
+
+  const almostStopped = { ...cue, vx: CLOTH_DECELERATION / 4 };
+  const closeTarget = ball('red', cue.x + 2 * BALL_RADIUS + 0.01, cue.y);
+  const touched = new Set();
+  stepBalls([almostStopped, closeTarget], touched);
+  assert.equal(touched.size, 0);
+  assert.equal(almostStopped.vx, 0);
+  assertNear(almostStopped.x, cue.x + CLOTH_DECELERATION / 32);
+});
+
+test('the same power transfers less speed to a farther stationary target', () => {
+  const cue = ball('cue', 220, 250);
+  const releasedSpeeds = [];
+  for (const distance of [55, 160]) {
+    const target = ball('red', cue.x + distance, cue.y);
+    const shot = createShot(cue, target, { mode: 'cut', offset: 0 }, 50);
+    const liveBalls = [{ ...cue, ...shot.motion }, target];
+    const touched = new Set();
+    while (touched.size === 0 && !allStopped(liveBalls)) {
+      stepBalls(liveBalls, touched, (movingCue, type) => {
+        if (type !== 'ball') return;
+        const impactSpeed = Math.sqrt(shot.motion.vx ** 2 - 2 * CLOTH_DECELERATION * (distance - 2 * BALL_RADIUS));
+        assertNear(movingCue.vx, 0.01 * impactSpeed);
+        assertNear(target.vx, 0.99 * impactSpeed);
+        releasedSpeeds.push(target.vx);
+      });
+    }
+  }
+  assert.equal(releasedSpeeds.length, 2);
+  assert.ok(releasedSpeeds[0] > releasedSpeeds[1]);
+});
+
+test('thick and thin hits split speed and free runout between the balls by the actual contact', () => {
+  const cases = [];
+  for (const miss of [0.25, 0.5, 0.875]) {
+    const cue = { ...ball('cue', 400, 230), vx: 4 };
+    const projection = Math.sqrt(1 - miss ** 2);
+    const red = ball('red', cue.x + 2 * BALL_RADIUS * projection, cue.y + 2 * BALL_RADIUS * miss);
+    const starts = [cue, red].map(({ x, y }) => ({ x, y }));
+    const touched = new Set();
+    let cueSpeed;
+    let redSpeed;
+    do {
+      stepBalls([cue, red], touched, (movingCue, type) => {
+        if (type !== 'ball') return;
+        cueSpeed = Math.hypot(movingCue.vx, movingCue.vy);
+        redSpeed = Math.hypot(red.vx, red.vy);
+      });
+    } while (!allStopped([cue, red]));
+
+    assert.deepEqual([...touched], ['red']);
+    assertNear(cueSpeed, 4 * Math.hypot(miss, 0.01 * projection));
+    assertNear(redSpeed, 4 * 0.99 * projection);
+    const travel = [cue, red].map(({ x, y }, index) => Math.hypot(x - starts[index].x, y - starts[index].y));
+    assertNear(travel[0], cueSpeed ** 2 / (2 * CLOTH_DECELERATION));
+    assertNear(travel[1], redSpeed ** 2 / (2 * CLOTH_DECELERATION));
+    cases.push(travel);
+  }
+  assert.ok(cases[0][0] < cases[1][0] && cases[1][0] < cases[2][0]);
+  assert.ok(cases[0][1] > cases[1][1] && cases[1][1] > cases[2][1]);
+});
+
+test('two moving balls conserve normal momentum and separate at 98 percent of approach speed', () => {
+  const cue = { ...ball('cue', 400, 230), vx: 7 };
+  const red = { ...ball('red', cue.x + 2 * BALL_RADIUS, cue.y), vx: -3 };
+  let collisions = 0;
+  stepBalls([red, cue], new Set(), (movingCue, type) => {
+    assert.equal(type, 'ball');
+    assertNear(movingCue.vx + red.vx, 4);
+    assertNear(red.vx - movingCue.vx, 9.8);
+    assert.ok(movingCue.vx ** 2 + red.vx ** 2 < 7 ** 2 + 3 ** 2);
+    collisions++;
+  });
+  assert.equal(collisions, 1);
+});
+
+test('side-spin throw uses a paired impulse limited by the normal hit', () => {
+  const cue = { ...ball('cue', 400, 230), vx: 5, spinX: 0.5 };
+  const red = ball('red', cue.x + 2 * BALL_RADIUS, cue.y);
+  let collisions = 0;
+  stepBalls([cue, red], new Set(), (movingCue, type) => {
+    assert.equal(type, 'ball');
+    assertNear(red.vy, -5 * 0.99 * 0.5 * SPIN_THROW);
+    assertNear(movingCue.vy + red.vy, 0);
+    collisions++;
+  });
+  assert.equal(collisions, 1);
+});
+
+test('a zero-spin cushion preserves 85 percent of speed and 72.25 percent of free runout', () => {
+  const boundary = TABLE.right - BALL_RADIUS;
+  const cue = { ...ball('cue', boundary, 230), vx: 5 };
+  let reboundSpeed;
+  while (!allStopped([cue])) {
+    stepBalls([cue], new Set(), ({ vx }, type) => {
+      assert.equal(type, 'cushion');
+      assert.equal(reboundSpeed, undefined);
+      reboundSpeed = -vx;
+    });
+  }
+  assertNear(reboundSpeed / 5, 0.85);
+  const runoutWithoutBounce = 5 ** 2 / (2 * CLOTH_DECELERATION);
+  assertNear((boundary - cue.x) / runoutWithoutBounce, 0.7225);
+});
+
+test('a stun cut retains its tangent and a small forward component at impact', () => {
   const cue = ball('cue', 200, 250);
   const yellow = ball('yellow', 400, 250);
   const balls = [cue, yellow];
@@ -50,8 +169,13 @@ test('a stun cut sends the cue ball along the tangent to the impact', () => {
 
   assert.ok(exit);
   assert.ok(exit.vx > 0 && exit.vy > 0);
-  const normalDot = exit.vx * (yellow.x - shot.ghost.x) + exit.vy * (yellow.y - shot.ghost.y);
-  assertNear(normalDot, 0);
+  const nx = (yellow.x - shot.ghost.x) / (2 * BALL_RADIUS);
+  const ny = (yellow.y - shot.ghost.y) / (2 * BALL_RADIUS);
+  const normal = exit.vx * nx + exit.vy * ny;
+  const tangent = exit.vy * nx - exit.vx * ny;
+  const incomingNormal = shot.dirX * nx + shot.dirY * ny;
+  const incomingTangent = shot.dirY * nx - shot.dirX * ny;
+  assertNear(normal / tangent, (1 - BALL_RESTITUTION) / 2 * incomingNormal / incomingTangent);
 });
 
 test('fractional stun exits match the first-touch geometry at different powers', () => {
@@ -72,9 +196,12 @@ test('fractional stun exits match the first-touch geometry at different powers',
 
         const cross = shot.dirX * exit.vy - shot.dirY * exit.vx;
         const dot = shot.dirX * exit.vx + shot.dirY * exit.vy;
-        assertNear(Math.atan2(cross, dot), side * Math.acos(1 - fraction));
+        const cutAngle = Math.asin(1 - fraction);
+        const forward = Math.cos(cutAngle) * (1 - BALL_RESTITUTION) / 2;
+        const turn = Math.atan2(Math.sin(cutAngle), forward) - cutAngle;
+        assertNear(Math.atan2(cross, dot), side * turn);
         const aimOffset = Math.asin(2 * BALL_RADIUS * (1 - fraction) / (red.x - cue.x));
-        const expectedAngle = 180 - (Math.acos(1 - fraction) + aimOffset) * 180 / Math.PI;
+        const expectedAngle = 180 - (turn + aimOffset) * 180 / Math.PI;
         assertNear(measureCueExitAngle(cue, red, exit), expectedAngle);
       }
     }
@@ -92,7 +219,7 @@ test('follow and draw point in opposite directions on a straight hit', () => {
 
   assert.ok(preview(-0.85).vx > 0);
   assert.ok(preview(0.85).vx < 0);
-  assert.equal(preview(0), null);
+  assert.ok(preview(0).vx > 0 && preview(0).vx < 0.15);
 });
 
 test('the Cu lê table matches preview and play at every tip height on both cut sides', () => {
@@ -116,7 +243,7 @@ test('the Cu lê table matches preview and play at every tip height on both cut 
       const tips = CUE_TIP_HEIGHTS.filter(({ level }) => level < 0 || (level === 0 && profile === DRAW_PROFILES.SOFT));
       for (const { offset: spinY } of tips) {
         for (const side of [-1, 1]) {
-          for (const power of [40, 70, 100]) {
+          for (const power of [60, 80, 100]) {
             const shot = createShot(cue, red, { mode: 'cut', offset: side * (1 - overlap) }, power, { x: 0, y: spinY }, profile);
             const balls = [{ ...red }, { ...cue }];
             const exit = predictCueExit(balls, shot, red.id);
@@ -245,14 +372,15 @@ test('the centered Tay gân table matches preview and live exit on both cut side
   }
 
   const full = createShot(cue, target, { mode: 'cut', offset: 0 }, 70, { x: 0, y: 0 }, DRAW_PROFILES.STRONG);
-  assert.equal(predictCueExit([cue, target], full, target.id), null);
+  const fullExit = predictCueExit([cue, target], full, target.id);
+  assert.ok(Math.hypot(fullExit.vx, fullExit.vy) < 0.15);
   assert.deepEqual([...traceShot([cue, target], full).touched], [target.id]);
 });
 
 test('centered shots outside their calibrated contact use the ordinary collision response', () => {
   const cue = ball('cue', 200, 250);
   const red = ball('red', 380, 325);
-  const movingRed = { ...red, vy: 0.1 };
+  const movingRed = { ...red, vy: 1.1 };
   const cases = [
     [DRAW_PROFILES.SOFT, 0.51, red],
     [DRAW_PROFILES.STRONG, 0.51, red],
@@ -299,7 +427,7 @@ test('the Cu lê guide ends at an early impact or where the cue stops in the tra
   const red = ball('red', 360, 250);
   const yellow = ball('yellow', 355, 289);
   const cases = [
-    { balls: [cue, red], power: 14, endEvent: null },
+    { balls: [cue, red], power: 23, endEvent: null },
     { balls: [cue, red, yellow], power: 70, endEvent: 'ball' },
     { balls: [{ ...cue, y: railY - 36 }, { ...red, y: railY - 36 }], power: 70, endEvent: 'cushion' },
   ];
@@ -336,7 +464,7 @@ test('Cu lê preserves the impact speed and falls back on thin cuts or moving ta
   const ordinaryExit = predictCueExit([cue, red], ordinary(direct), red.id);
   assertNear(Math.hypot(directExit.vx, directExit.vy), Math.hypot(ordinaryExit.vx, ordinaryExit.vy));
 
-  for (const [shot, target] of [[thin, red], [direct, { ...red, vy: 0.1 }]]) {
+  for (const [shot, target] of [[thin, red], [direct, { ...red, vy: 1.1 }]]) {
     const balls = [cue, target];
     const exit = predictCueExit(balls, shot, target.id);
     assert.ok(exit);
@@ -385,7 +513,7 @@ test('the Cu lê calibration clears at a stop, a cushion, or an intervening ball
 
 test('all 20 calibrated draw angles match the live rolling direction at three powers', () => {
   const cue = ball('cue', 200, 250);
-  const red = ball('red', 296, 178);
+  const red = ball('red', 248, 214);
   const axis = { dirX: 0.8, dirY: -0.6 };
   const targets = [0.5, 0.375, 0.25, 0.125, 0];
   const expectedAngles = [
@@ -400,7 +528,7 @@ test('all 20 calibrated draw angles match the live rolling direction at three po
     const y = CUE_TIP_HEIGHTS.find(height => height.level === level).offset;
     for (const [cutIndex, miss] of targets.entries()) {
       const expected = angles[cutIndex];
-      for (const power of [55, 70, 100]) {
+      for (const power of [80, 90, 100]) {
         for (const side of miss === 0 ? [1] : [-1, 1]) {
           const shot = createShot(cue, red, { mode: 'cut', offset: side * miss }, power, { x: 0, y });
           const preview = predictCueExit([cue, red], shot, 'red');
@@ -466,7 +594,7 @@ for (const { offset, y, profile } of [
     const yellow = ball('yellow', red.x, 336.5);
     const balls = [cue, red, yellow];
     const layoutAngle = measureThreeBallAngle(balls, 'red');
-    const shot = createShot(cue, red, { mode: 'cut', offset }, 70, { x: 0, y }, profile);
+    const shot = createShot(cue, red, { mode: 'cut', offset }, 85, { x: 0, y }, profile);
     const initial = structuredClone(balls);
     const exit = predictCueExit(balls, shot, 'red');
     const { path } = exit;
@@ -528,8 +656,8 @@ test('a three-quarter-ball draw passes through the first target line on the scre
   const balls = [cue, yellow, red];
   const cut = { mode: 'cut', offset: 0.25 };
   assert.equal(measureThreeBallAngle(balls, 'yellow').toFixed(1), '90.4');
-  const strong = createShot(cue, yellow, cut, 70, { x: 0, y: 0.375 }, DRAW_PROFILES.STRONG);
-  const soft = createShot(cue, yellow, cut, 70, { x: 0, y: 0.75 }, DRAW_PROFILES.SOFT);
+  const strong = createShot(cue, yellow, cut, 85, { x: 0, y: 0.375 }, DRAW_PROFILES.STRONG);
+  const soft = createShot(cue, yellow, cut, 85, { x: 0, y: 0.75 }, DRAW_PROFILES.SOFT);
   const { path } = predictCueExit(balls, strong, 'yellow');
   const end = path.at(-1);
   const previous = path.at(-2);
@@ -607,7 +735,7 @@ test('sixteenth-ball draws interpolate the rolling angle for both stroke profile
       const target = ball(targetId, 400, 250);
       for (const side of [-1, 1]) {
         const cut = { mode: 'cut', offset: side * (1 - overlap) };
-        const shot = createShot(cue, target, cut, 70, { x: 0, y: 0.75 }, profile);
+        const shot = createShot(cue, target, cut, 85, { x: 0, y: 0.75 }, profile);
         const { path } = predictCueExit([cue, target], shot, target.id);
         const end = path.at(-1);
         const previous = path.at(-2);
@@ -619,8 +747,9 @@ test('sixteenth-ball draws interpolate the rolling angle for both stroke profile
 });
 
 test('mirrored cuts produce mirrored paths for either target and ball order', () => {
-  const cue = ball('cue', 200, 250);
-  const red = ball('red', 400, 250);
+  const centerY = (TABLE.top + TABLE.bottom) / 2;
+  const cue = ball('cue', 200, centerY);
+  const red = ball('red', 400, centerY);
   const yellow = ball('yellow', red.x, red.y);
   const draw = { x: 0, y: 0.75 };
   for (const offset of [0.5, 0.375, 0.25]) {
@@ -667,7 +796,7 @@ test('a weak draw preview ends where the cue stops partway through the curve', (
   const cue = ball('cue', 200, 250);
   const red = ball('red', 400, 250);
   const balls = [cue, red];
-  const shot = createShot(cue, red, { mode: 'cut', offset: 0.125 }, 20, { x: 0, y: 0.375 });
+  const shot = createShot(cue, red, { mode: 'cut', offset: 0.125 }, 35, { x: 0, y: 0.375 });
   const { path } = predictCueExit(balls, shot, 'red');
   const { cue: stoppedCue, events, touched } = traceShot(balls, shot);
 
@@ -731,10 +860,14 @@ test('an immediate second contact without outgoing travel hides the curved guide
   const shot = createShot(cue, red, surface, 70, { x: 0, y: 0.75 });
   const { events } = traceShot(balls, shot);
 
-  assert.deepEqual(events.slice(0, 2), [
-    { type: 'ball', targetId: 'red', position: impact, curving: true },
-    { type: 'ball', targetId: 'yellow', position: impact, curving: false },
+  assert.deepEqual(events.slice(0, 2).map(({ type, targetId, curving }) => ({ type, targetId, curving })), [
+    { type: 'ball', targetId: 'red', curving: true },
+    { type: 'ball', targetId: 'yellow', curving: false },
   ]);
+  for (const event of events.slice(0, 2)) {
+    assertNear(event.position.x, impact.x);
+    assertNear(event.position.y, impact.y);
+  }
   assert.equal(predictCueExit(balls, shot, 'red'), null);
 });
 
@@ -745,7 +878,7 @@ test('a moving selected target keeps the ordinary collision response', () => {
   const ordinary = { ...shot, motion: { ...shot.motion, drawCalibration: null } };
 
   for (const velocity of ['vx', 'vy']) {
-    const movingRed = { ...red, [velocity]: 0.1 };
+    const movingRed = { ...red, [velocity]: 1.1 };
     const exit = predictCueExit([cue, movingRed], shot, 'red');
     assert.ok(exit);
     assert.equal(exit.path, undefined);
@@ -833,36 +966,117 @@ test('a cushion rebound uses the remaining travel within the frame', () => {
 
   stepBalls([cue], new Set());
 
-  assertNear(cue.x, boundary - 6 * WALL_RESTITUTION);
-  assertNear(cue.vx, -10 * WALL_RESTITUTION * FRICTION);
+  const incoming = Math.sqrt(100 - 2 * CLOTH_DECELERATION * 4);
+  const remaining = 1 - 8 / (10 + incoming);
+  const rebound = incoming * WALL_RESTITUTION;
+  assertNear(cue.x, boundary - rebound * remaining + CLOTH_DECELERATION * remaining ** 2 / 2);
+  assertNear(cue.vx, -rebound + CLOTH_DECELERATION * remaining);
 });
 
-test('side spin kicks along each cushion and draw reduces rebound speed', () => {
-  const spinX = 0.25;
-  const spinY = 0.375;
-  const incomingSpeed = 10;
-  const reboundSpeed = incomingSpeed * WALL_RESTITUTION;
-  const expectedKick = spinX * reboundSpeed * SPIN_BOUNCE_FACTOR;
+const cushionCases = [
+  { x: TABLE.left + BALL_RADIUS, y: 239, nx: -1, ny: 0 },
+  { x: TABLE.right - BALL_RADIUS, y: 239, nx: 1, ny: 0 },
+  { x: 430, y: TABLE.top + BALL_RADIUS, nx: 0, ny: -1 },
+  { x: 430, y: TABLE.bottom - BALL_RADIUS, nx: 0, ny: 1 },
+];
 
-  for (const { axis, boundary, outward } of [
-    { axis: 'x', boundary: TABLE.left + BALL_RADIUS, outward: -1 },
-    { axis: 'x', boundary: TABLE.right - BALL_RADIUS, outward: 1 },
-    { axis: 'y', boundary: TABLE.top + BALL_RADIUS, outward: -1 },
-    { axis: 'y', boundary: TABLE.bottom - BALL_RADIUS, outward: 1 },
-  ]) {
-    const cue = ball('cue', 400, 250);
-    const normal = axis === 'x' ? 'vx' : 'vy';
-    const tangent = axis === 'x' ? 'vy' : 'vx';
-    cue[axis] = boundary - outward * 4;
-    Object.assign(cue, { [normal]: outward * incomingSpeed, spinX, spinY });
+function measureCushionRebound({ x, y, nx, ny }, intoRail, alongRail, spinX = 0, spinY = 0) {
+  const cue = ball('cue', x - nx * intoRail / 2, y - ny * intoRail / 2);
+  cue.vx = intoRail * nx - alongRail * ny;
+  cue.vy = intoRail * ny + alongRail * nx;
+  cue.spinX = spinX;
+  cue.spinY = spinY;
+  const contacts = [];
+  stepBalls([cue], new Set(), ({ x, y, vx, vy }, type) => {
+    contacts.push({ type, x, y, vx, vy });
+  });
+  assert.equal(contacts.length, 1);
+  const [contact] = contacts;
+  assert.equal(contact.type, 'cushion');
+  assertNear(nx * contact.x + ny * contact.y, nx * x + ny * y);
+  assert.ok(nx * (cue.x - x) + ny * (cue.y - y) < 0);
+  return {
+    normal: -(nx * contact.vx + ny * contact.vy),
+    tangent: -ny * contact.vx + nx * contact.vy,
+    spinX: cue.spinX,
+    spinY: cue.spinY,
+  };
+}
 
-    stepBalls([cue], new Set());
+test('zero spin mirrors the full range of incident angles on every cushion', () => {
+  for (const rail of cushionCases) {
+    for (const angle of [-89, -60, -45, -15, 0, 15, 45, 60, 89]) {
+      const radians = angle * Math.PI / 180;
+      const normal = 12 * Math.cos(radians);
+      const tangent = 12 * Math.sin(radians);
+      const rebound = measureCushionRebound(rail, normal, tangent);
+      assertNear(Math.atan2(rebound.tangent, rebound.normal), radians);
+      // Each setup starts half a speed unit from impact along its trajectory.
+      const impactSpeed = Math.sqrt(12 ** 2 - 2 * CLOTH_DECELERATION * 6);
+      assertNear(Math.hypot(rebound.normal, rebound.tangent), impactSpeed * WALL_RESTITUTION);
+    }
+  }
+});
 
-    assert.ok(outward * (cue[axis] - boundary) < 0);
-    assertNear(cue[normal], -outward * reboundSpeed * (1 - spinY * SPIN_VERTICAL_BOUNCE) * FRICTION);
-    assertNear(cue[tangent], (axis === 'x' ? outward : -outward) * expectedKick * FRICTION);
-    assertNear(cue.spinX, spinX * 0.7 * SPIN_FRICTION);
-    assertNear(cue.spinY, spinY * 0.85 * SPIN_FRICTION);
+test('all side-spin settings produce the expected signed angle from a perpendicular hit', () => {
+  for (const rail of cushionCases) {
+    for (const { level, offset } of CUE_SIDE_SPIN_LEVELS) {
+      const rebound = measureCushionRebound(rail, 10, 0, offset);
+      assertNear(Math.atan2(rebound.tangent, rebound.normal), Math.atan(level / 4));
+      assertNear(rebound.spinX, offset * 0.7 * SPIN_FRICTION);
+    }
+  }
+});
+
+test('running spin opens oblique rebounds, reverse closes them, and a grazing hit changes little', () => {
+  for (const rail of cushionCases) {
+    for (const side of [-1, 1]) {
+      const running = measureCushionRebound(rail, 10, side * 6, side * 0.5);
+      const reverse = measureCushionRebound(rail, 10, side * 6, -side * 0.5);
+      assertNear(Math.atan2(side * running.tangent, running.normal), Math.atan(1.1));
+      assertNear(Math.atan2(side * reverse.tangent, reverse.normal), Math.atan(0.1));
+      const crossing = measureCushionRebound(rail, 10, side, -side * 0.5);
+      assert.ok(side * crossing.tangent < 0);
+      const grazing = measureCushionRebound(rail, 0.1, side * 10, -side * 0.75);
+      assert.ok(Math.abs(Math.atan2(grazing.tangent, grazing.normal) - Math.atan2(side * 10, 0.1)) < 0.001);
+    }
+  }
+});
+
+test('follow lengthens and draw shortens an oblique rebound without side spin', () => {
+  for (const rail of cushionCases) {
+    const centered = Math.atan2(6, 10);
+    for (const spinY of [-0.375, 0.375]) {
+      const rebound = measureCushionRebound(rail, 10, 6, 0, spinY);
+      assert.ok(spinY * (Math.atan2(rebound.tangent, rebound.normal) - centered) < 0);
+      const speed = Math.hypot(10, 6);
+      const impactSpeed = Math.sqrt(speed ** 2 - CLOTH_DECELERATION * speed);
+      assertNear(rebound.normal, 10 / speed * impactSpeed * WALL_RESTITUTION * (1 - spinY * SPIN_VERTICAL_BOUNCE));
+      assertNear(rebound.spinY, spinY * 0.85 * SPIN_FRICTION);
+      assertNear(measureCushionRebound(rail, 10, 0, 0, spinY).tangent, 0);
+    }
+  }
+});
+
+test('the cue exit preview matches a live angled bank with and without side spin', () => {
+  const cue = ball('cue', 450, TABLE.top + BALL_RADIUS + 4);
+  const red = ball('red', 490, 115);
+  const balls = [cue, red];
+  for (const spinX of [-0.25, 0, 0.25]) {
+    const shot = createShot(cue, red, { mode: 'cut', offset: 0 }, 70, { x: spinX, y: 0 });
+    Object.assign(shot.motion, { vx: 6, vy: -10 });
+    const liveBalls = structuredClone(balls);
+    const [liveCue] = liveBalls;
+    Object.assign(liveCue, shot.motion);
+    const touched = new Set();
+    const contacts = [];
+    while (touched.size === 0 && !allStopped(liveBalls)) {
+      stepBalls(liveBalls, touched, (_, type) => contacts.push(type));
+    }
+    assert.deepEqual(contacts, ['cushion', 'ball']);
+    assert.deepEqual([...touched], ['red']);
+    const { x, y, vx, vy } = liveCue;
+    assert.deepEqual(predictCueExit(balls, shot, red.id), { x, y, vx, vy });
   }
 });
 
@@ -872,17 +1086,23 @@ test('a ball can rebound from a cushion and hit the target in the same frame', (
   const red = ball('red', boundary - 32, 250);
   cue.vx = 20;
   const contactX = red.x + 2 * BALL_RADIUS;
-  const reboundSpeed = cue.vx * WALL_RESTITUTION;
-  const remaining = 1 - (boundary - cue.x) / cue.vx - (boundary - contactX) / reboundSpeed;
+  const cushionSpeed = Math.sqrt(20 ** 2 - 2 * CLOTH_DECELERATION * (boundary - cue.x));
+  const reboundSpeed = cushionSpeed * WALL_RESTITUTION;
+  const ballImpactSpeed = Math.sqrt(reboundSpeed ** 2 - 2 * CLOTH_DECELERATION * (boundary - contactX));
+  const remaining = 1 - 2 * (boundary - cue.x) / (20 + cushionSpeed)
+    - 2 * (boundary - contactX) / (reboundSpeed + ballImpactSpeed);
+  const cueExit = ballImpactSpeed * (1 - BALL_RESTITUTION) / 2;
+  const redExit = ballImpactSpeed * (1 + BALL_RESTITUTION) / 2;
+  const dragTravel = CLOTH_DECELERATION * remaining ** 2 / 2;
   const touched = new Set();
 
   stepBalls([cue, red], touched);
 
   assert.deepEqual([...touched], ['red']);
-  assertNear(cue.x, contactX);
-  assertNear(cue.vx, 0);
-  assertNear(red.x, contactX - 2 * BALL_RADIUS - reboundSpeed * remaining);
-  assertNear(red.vx, -reboundSpeed * FRICTION);
+  assertNear(cue.x, contactX - cueExit * remaining + dragTravel);
+  assertNear(cue.vx, -cueExit + CLOTH_DECELERATION * remaining);
+  assertNear(red.x, contactX - 2 * BALL_RADIUS - redExit * remaining + dragTravel);
+  assertNear(red.vx, -redExit + CLOTH_DECELERATION * remaining);
 });
 
 test('an earlier ball contact takes priority over a nearby cushion', () => {
@@ -911,9 +1131,12 @@ test('object balls can collide without recording a cue ball contact', () => {
   stepBalls([cue, red, yellow], touched, () => assert.fail('Unexpected cue ball contact'));
 
   assert.equal(touched.size, 0);
-  assert.equal(red.vx, 0);
-  assertNear(yellow.x, 336);
-  assertNear(yellow.vx, 10 * FRICTION);
+  const impactSpeed = Math.sqrt(10 ** 2 - 2 * CLOTH_DECELERATION * 4);
+  const remaining = 1 - 8 / (10 + impactSpeed);
+  const yellowExit = (1 + BALL_RESTITUTION) / 2 * impactSpeed;
+  assert.ok(red.vx > 0 && red.vx < 0.1);
+  assertNear(yellow.x, 330 + yellowExit * remaining - CLOTH_DECELERATION * remaining ** 2 / 2);
+  assertNear(yellow.vx, yellowExit - CLOTH_DECELERATION * remaining);
 });
 
 test('the midpoint aims straight at a diagonal target and marks its facing surface', () => {
@@ -943,6 +1166,45 @@ test('left and right are cue-relative and wider offsets give thinner cuts', () =
   assertNear(edge.dirX * (cue.y - red.y), diameter);
   assertNear(Math.hypot(edge.ghost.x - red.x, edge.ghost.y - red.y), diameter);
   assertNear((red.x - edge.ghost.x) * edge.dirX + (red.y - edge.ghost.y) * edge.dirY, 0);
+});
+
+test('thin-cut presets use the selected overlap in preview and the first live contact', () => {
+  const cue = ball('cue', 200, 250);
+  const targets = [ball('red', 400, 250), ball('yellow', 360, 370)];
+  const overlaps = [1 / 3, 1 / 4, 1 / 8];
+
+  for (const target of targets) {
+    for (const [index, overlap] of overlaps.entries()) {
+      for (const side of [-1, 1]) {
+        const step = side * (CONTACT_EDGE_STEP - overlaps.length + 1 + index);
+        const cut = { mode: 'cut', offset: contactOffsetAtStep(step) };
+        for (const [profile, spinY] of [[DRAW_PROFILES.STRONG, 0.75], [DRAW_PROFILES.SOFT, -0.75]]) {
+          const shot = createShot(cue, target, cut, 70, { x: 0, y: spinY }, profile);
+          const miss = (target.x - cue.x) * shot.dirY - (target.y - cue.y) * shot.dirX;
+          assertNear(miss / (2 * BALL_RADIUS), side * (1 - overlap));
+
+          const preview = predictCueExit([cue, target], shot, target.id);
+          assert.ok(preview);
+          const ordinary = { ...shot, motion: { ...shot.motion, drawCalibration: null, followCalibration: null } };
+          assert.deepEqual(preview, predictCueExit([cue, target], ordinary, target.id));
+
+          const movingCue = { ...cue, ...shot.motion };
+          const balls = [movingCue, { ...target }];
+          const touched = new Set();
+          while (touched.size === 0 && !allStopped(balls)) {
+            stepBalls(balls, touched, (ballAtImpact, event) => {
+              assert.equal(event, 'ball');
+              assertNear(ballAtImpact.x, shot.ghost.x);
+              assertNear(ballAtImpact.y, shot.ghost.y);
+            });
+          }
+          assert.deepEqual([...touched], [target.id]);
+          const { x, y, vx, vy } = movingCue;
+          assert.deepEqual(preview, { x, y, vx, vy });
+        }
+      }
+    }
+  }
 });
 
 test('the midpoint still starts a straight shot with the balls touching', () => {

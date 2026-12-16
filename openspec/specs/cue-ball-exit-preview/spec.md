@@ -74,8 +74,8 @@ The zero-degree reference SHALL point from the target center to the cue ball's s
 
 #### Scenario: The player aims a stun cut
 
-- **WHEN** an uncalibrated direct cut reaches a stationary target of equal mass in an elastic collision, with no cue-ball spin at impact and enough outgoing speed to keep moving
-- **THEN** the green arrow follows the tangent perpendicular to the line joining the ball centers at impact
+- **WHEN** an uncalibrated direct cut reaches a stationary target of equal mass with no cue-ball spin at impact and enough outgoing speed to keep moving
+- **THEN** the green arrow follows the simulated velocity, which preserves the tangential component and retains a small forward component along the contact normal
 
 #### Scenario: The player aims a straight follow or draw shot
 
@@ -86,7 +86,7 @@ The zero-degree reference SHALL point from the target center to the cue ball's s
 #### Scenario: Stun exit agrees with the selected ball-hit fraction
 
 - **WHEN** an isolated uncalibrated stun shot reaches the target without an earlier impact and the cue ball continues moving
-- **THEN** a half-ball hit deflects the cue ball 60 degrees from its incoming direction, a three-quarter-ball hit about 75.52 degrees, and a seven-eighths hit about 82.82 degrees
+- **THEN** with the configured restitution, a half-ball hit deflects the cue ball about 59.01 degrees from its incoming direction, a three-quarter-ball hit about 73.30 degrees, and a seven-eighths hit about 78.28 degrees
 - **AND** changing the power preserves these directions when the same shot meets the conditions
 
 #### Scenario: Direct draw follows the approved table

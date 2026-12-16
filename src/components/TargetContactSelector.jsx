@@ -1,6 +1,7 @@
 import { BALL_CONFIGS } from '../constants'
 import {
-  CONTACT_EDGE_STEP, CONTACT_STEPS_PER_BALL, CONTACT_STEP_TOLERANCE, describeBallHit,
+  CONTACT_EDGE_STEP, CONTACT_OFFSET_TOLERANCE, MAX_CONTACT_OFFSET,
+  contactOffsetAtStep, describeBallHit, nearestContactStep,
 } from '../utils/targetContact.js'
 
 const PREVIEW_BALL_DIAMETER = 60
@@ -77,16 +78,15 @@ function BallWidget({ targetId, contactPoint, onChange }) {
   const cfg = BALL_CONFIGS[targetId]
   const isActive = contactPoint?.targetId === targetId
   const offset = isActive ? contactPoint.offset : 0
-  const rawStep = offset * CONTACT_STEPS_PER_BALL
-  const value = Math.max(-CONTACT_EDGE_STEP, Math.min(CONTACT_EDGE_STEP, Math.round(rawStep)))
-  const showMarker = isActive && Math.abs(rawStep) <= CONTACT_EDGE_STEP + CONTACT_STEP_TOLERANCE
+  const value = nearestContactStep(offset)
+  const showMarker = isActive && Math.abs(offset) <= MAX_CONTACT_OFFSET + CONTACT_OFFSET_TOLERANCE
   const fraction = describeBallHit(offset)
   const accessibleValue = offset === 0
     ? `${fraction}, thẳng tâm`
     : `${fraction}, cắt ${offset < 0 ? 'trái' : 'phải'}`
 
   const select = (event) => {
-    const selectedOffset = event.currentTarget.valueAsNumber / CONTACT_STEPS_PER_BALL
+    const selectedOffset = contactOffsetAtStep(event.currentTarget.valueAsNumber)
     if (isActive && contactPoint.mode === 'cut' && offset === selectedOffset) return
     onChange({ targetId, mode: 'cut', offset: selectedOffset })
   }

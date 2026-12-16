@@ -1,9 +1,71 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { drawCueExitArrow, drawThreeBallAngleGuide } from './draw.js';
+import { CANVAS_H, CANVAS_W, TABLE, TABLE_H, TABLE_W } from '../constants.js';
+import { drawCueExitArrow, drawTable, drawThreeBallAngleGuide } from './draw.js';
 import { createShot, predictCueExit } from './physics.js';
 import { DRAW_PROFILES } from './cueTip.js';
 import { getThreeBallAngleGeometry, measureThreeBallAngle } from './shotGeometry.js';
+
+test('the 2:1 playing surface has equally spaced sights on all four rails', () => {
+  const sightCenters = [];
+  const labels = [];
+  let vertices;
+  let cushionBounds;
+  const gradient = { addColorStop() {} };
+  const context = {
+    save() {},
+    restore() {},
+    createLinearGradient() { return gradient; },
+    createRadialGradient() { return gradient; },
+    beginPath() { vertices = []; },
+    moveTo(x, y) { vertices.push({ x, y }); },
+    lineTo(x, y) { vertices.push({ x, y }); },
+    closePath() {},
+    arcTo() {},
+    arc() {},
+    fill() {
+      if (vertices.length === 4) {
+        const [top, right, bottom] = vertices;
+        sightCenters.push({ x: top.x, y: right.y, height: bottom.y - top.y });
+      }
+    },
+    stroke() {},
+    fillRect() {},
+    strokeRect(...bounds) { cushionBounds = bounds; },
+    setLineDash() {},
+    fillText(label, x, y) { labels.push({ label, x, y }); },
+  };
+
+  drawTable(context);
+
+  assert.deepEqual(cushionBounds, [TABLE.left, TABLE.top, TABLE_W, TABLE_H]);
+  const [, , playingWidth, playingHeight] = cushionBounds;
+  assert.equal(playingWidth, 2 * playingHeight);
+  const sightSpacing = playingWidth / 8;
+
+  const upperY = Math.min(...sightCenters.map(({ y }) => y));
+  const expectedPositions = Array.from({ length: 9 }, (_, index) => TABLE.left + index * sightSpacing);
+  const expectedLabels = expectedPositions.slice(1, -1).map((x, index) => [String(index + 1), x]);
+  for (const y of [upperY, CANVAS_H - upperY]) {
+    const railSights = sightCenters.filter(sight => sight.y === y).sort((a, b) => a.x - b.x);
+    assert.deepEqual(railSights.map(sight => sight.x), expectedPositions);
+    assert.ok(railSights.every(({ height }) => height === railSights[1].height));
+    const railLabels = labels.filter(label => Math.abs(label.y - y) < TABLE.top / 2);
+    assert.deepEqual(railLabels.map(({ label, x }) => [label, x]), expectedLabels);
+  }
+  const leftX = Math.min(...sightCenters.map(({ x }) => x));
+  const expectedShortPositions = Array.from({ length: 5 }, (_, index) => TABLE.top + index * sightSpacing);
+  const expectedShortLabels = expectedShortPositions.slice(1, -1).map((y, index) => [String(index + 1), y]);
+  for (const x of [leftX, CANVAS_W - leftX]) {
+    const railSights = sightCenters.filter(sight => sight.x === x).sort((a, b) => a.y - b.y);
+    assert.deepEqual(railSights.map(sight => sight.y), expectedShortPositions);
+    assert.ok(railSights.every(({ height }) => height === railSights[1].height));
+    const railLabels = labels.filter(label => Math.abs(label.x - x) < TABLE.left / 2);
+    assert.deepEqual(railLabels.map(({ label, y }) => [label, y]), expectedShortLabels);
+  }
+  assert.equal(sightCenters.length, 28);
+  assert.equal(labels.length, 20);
+});
 
 function recordArrow(exit, targetCenter) {
   let points;

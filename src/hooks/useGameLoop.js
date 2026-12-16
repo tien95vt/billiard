@@ -5,9 +5,10 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { createSimulationClock } from '../utils/simulationClock.js';
 
 /**
- * @param {() => void} callback  – called once per frame (stable identity not required)
+ * @param {(ticks: number) => void} callback – called with the elapsed physics ticks
  * @param {boolean}    [active]  – set to false to pause the loop (default true)
  */
 export function useGameLoop(callback, active = true) {
@@ -21,10 +22,11 @@ export function useGameLoop(callback, active = true) {
     if (!active) return;
 
     let running = true;
+    const advanceClock = createSimulationClock();
 
-    const loop = () => {
+    const loop = (timestamp) => {
       if (!running) return;
-      cbRef.current();
+      cbRef.current(advanceClock(timestamp));
       rafRef.current = requestAnimationFrame(loop);
     };
 
