@@ -11,7 +11,7 @@ export default function ThreeBallAngle({ balls, targetId, enabled, onToggle }) {
   const angle = enabled ? measureThreeBallAngle(balls, targetId) : null
 
   return (
-    <section aria-labelledby="three-ball-angle-title" className="px-3! py-2!">
+    <section aria-labelledby="three-ball-angle-title">
       <div className="flex items-center justify-between gap-2">
         <h2 id="three-ball-angle-title" className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold">
           Góc thế bi

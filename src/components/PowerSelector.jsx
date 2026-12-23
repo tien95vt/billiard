@@ -29,13 +29,13 @@ export default function PowerSelector({ value, onChange }) {
 
   return (
     <div className="flex flex-col items-center gap-2 w-full">
-      <div className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold-muted">
-        Lực Đánh
-      </div>
-
-      {/* Big numeric readout */}
-      <div className="font-black text-3xl tabular-nums leading-none" style={{ color: fillColor }}>
-        {value}%
+      <div className="power-summary flex w-full flex-col items-center gap-2">
+        <div className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold-muted">
+          Lực Đánh
+        </div>
+        <div className="power-value font-black text-3xl tabular-nums leading-none" style={{ color: fillColor }}>
+          {value}%
+        </div>
       </div>
 
       {/* Slider */}
@@ -45,10 +45,11 @@ export default function PowerSelector({ value, onChange }) {
         max={100}
         step={5}
         value={value}
+        aria-label="Lực đánh"
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full appearance-none h-2 rounded-full cursor-pointer outline-none"
+        className="power-range w-full appearance-none h-5 rounded-full cursor-pointer focus-visible:outline focus-visible:outline-gold-light"
         style={{
-          background: `linear-gradient(to right, ${fillColor} 0%, ${fillColor} ${value}%, #3a2010 ${value}%, #3a2010 100%)`,
+          backgroundImage: `linear-gradient(to right, ${fillColor} 0%, ${fillColor} ${value}%, #3a2010 ${value}%, #3a2010 100%)`,
         }}
       />
 

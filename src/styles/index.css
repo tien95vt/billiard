@@ -41,15 +41,6 @@
   --color-title-glow:   rgba(180, 120, 40, 0.6);
 }
 
-/* ── Global reset ─────────────────────────────────────────────────────────── */
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
 html,
 body,
 #root {
@@ -66,9 +57,413 @@ body {
 }
 
 #root {
+  width: 100%;
+}
+
+.game-shell {
+  --game-rotated: 0;
+  width: 100%;
+  min-height: 100vh;
+  padding: 12px;
+}
+
+.game-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 1320px;
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.game-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.game-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "board" "controls" "settings" "info" "status";
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.game-sidebar {
+  display: contents;
+}
+
+.game-controls {
+  grid-area: controls;
+  min-width: 0;
+}
+
+.game-controls-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.game-info {
+  grid-area: info;
+}
+
+.game-info,
+.game-settings,
+.game-settings-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.game-settings {
+  grid-area: settings;
+}
+
+.game-board {
+  grid-area: board;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.game-board canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 60%), 0 0 0 2px #5a3010;
+}
+
+.game-status {
+  grid-area: status;
+  min-width: 0;
+}
+
+@media (min-width: 680px) {
+  .game-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "board board" "sidebar settings" "status status";
+  }
+
+  .game-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    grid-area: sidebar;
+    min-width: 0;
+  }
+}
+
+@media (min-width: 1100px) {
+  .game-layout {
+    grid-template-columns: 210px minmax(0, 1fr) 230px;
+    grid-template-areas: "sidebar board settings" "status status status";
+  }
+}
+
+@media (min-width: 1100px) and (min-height: 660px) {
+  .game-shell:not(.game-shell--compact) .game-frame {
+    height: calc(100vh - 24px);
+    height: calc(100dvh - 24px);
+  }
+
+  .game-shell:not(.game-shell--compact) .game-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .game-shell:not(.game-shell--compact) .game-board {
+    height: 100%;
+    align-items: flex-start;
+    padding: 2px;
+  }
+
+  .game-shell:not(.game-shell--compact) .game-board canvas {
+    width: auto;
+    max-height: 100%;
+  }
+
+  .game-shell:not(.game-shell--compact) .game-sidebar,
+  .game-shell:not(.game-shell--compact) .game-settings {
+    align-self: stretch;
+    min-height: 0;
+  }
+
+  .game-shell:not(.game-shell--compact) .game-sidebar,
+  .game-shell:not(.game-shell--compact) .game-settings-scroll {
+    overflow-y: auto;
+    min-height: 0;
+    padding: 2px;
+  }
+
+  .game-shell:not(.game-shell--compact) .game-settings-scroll {
+    flex: 1;
+  }
+
+  .game-shell:not(.game-shell--compact) .game-settings > button {
+    flex-shrink: 0;
+  }
+}
+
+/* A phone uses a bounded landscape workspace, with independently scrollable settings. */
+.game-shell--compact {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  width: 100dvw;
+  height: 100dvh;
+  min-height: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, #2c1a0e 0%, #0f0704 100%);
+  --color-gold-muted: #b79770;
+  --color-gold-soft: #bd9568;
+  --color-gold-deep: #c9a87c;
+  --color-gold-dim: #c9a87c;
+}
+
+.game-shell--rotated {
+  --game-rotated: 1;
+  right: auto;
+  bottom: auto;
+  width: 100vh;
+  height: 100vw;
+  width: 100dvh;
+  height: 100dvw;
+  transform-origin: top left;
+  transform: translateX(100vw) rotate(90deg);
+  transform: translateX(100dvw) rotate(90deg);
+}
+
+.game-shell--compact .game-frame {
+  height: 100%;
+  gap: 6px;
+}
+
+.game-shell--compact .game-header {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.game-shell--compact .game-header h1 {
+  font-size: 16px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.game-shell--compact .game-header header p {
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.game-shell--compact .game-layout {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) clamp(205px, 32%, 300px);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "board settings" "sidebar settings" "status settings";
+  gap: 6px 10px;
+}
+
+.game-shell--compact .game-sidebar {
+  display: block;
+  grid-area: sidebar;
+}
+
+.game-shell--compact .game-board {
+  height: 100%;
+  padding: 2px;
+}
+
+.game-shell--compact .game-board canvas {
+  width: auto;
+  max-height: 100%;
+  box-shadow: 0 0 0 2px #5a3010;
+}
+
+.game-shell--compact .game-controls {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+.game-shell--compact .game-controls-row {
+  flex-direction: row;
+  gap: 6px;
+}
+
+.game-shell--compact .game-controls-row button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 2px;
+  font-size: 12px;
+}
+
+.game-shell--compact .game-settings {
+  align-self: stretch;
+  min-height: 0;
+  gap: 6px;
+}
+
+.game-shell--compact .game-settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px;
+}
+
+.game-shell--compact .game-card {
+  padding: 8px 10px;
+}
+
+.game-shell--compact .game-controls {
+  padding: 0;
+}
+
+.game-shell--compact .game-settings-scroll button,
+.game-shell--compact .game-settings-scroll select {
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.game-shell--compact .game-settings-scroll select {
+  font-size: 16px;
+}
+
+.game-shell--compact .cue-tip-select-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  font-size: 12px;
+}
+
+.game-shell--compact .game-settings > button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 8px;
+  font-size: 16px;
+}
+
+.game-shell--compact .game-status > div {
+  min-height: 26px;
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 4px 6px;
+}
+
+.game-shell--compact .game-info .game-legend {
+  order: 1;
+}
+
+.game-scoreboard {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.game-score-cell {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.game-score-cell span:first-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 679px) {
+  .game-scoreboard {
+    width: 100%;
+  }
+  .game-score-cell {
+    padding-inline: 6px;
+  }
+}
+
+.game-shell--compact .game-scoreboard {
+  width: auto;
+  flex-shrink: 1;
+}
+
+.game-shell--compact .game-score-cell {
+  padding: 2px 8px;
+}
+
+.game-shell--compact .game-score-cell span:first-child {
+  font-size: 9px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.game-shell--compact .game-score-cell span:last-child {
+  font-size: 18px;
+  margin: 0;
+}
+
+input.power-range {
+  background-size: 100% 8px;
+  background-position: center;
+  background-repeat: no-repeat;
+  touch-action: pan-y;
+}
+
+.game-shell--compact input.power-range {
+  height: 44px;
+}
+
+.game-shell--compact .power-summary {
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.game-shell--compact .power-value {
+  font-size: 24px;
+}
+
+.game-shell--compact input.target-contact-range {
+  --contact-thumb-size: 18px;
+}
+
+.contact-step-controls {
+  display: none;
+}
+
+.game-shell--compact .contact-ball-row {
+  width: 100%;
+  max-width: 200px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.game-shell--compact .contact-ball-widget {
+  width: 100%;
+  max-width: 90px;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.game-shell--compact .contact-step-controls {
   display: flex;
   justify-content: center;
-  /* Don't vertically center — let content flow from the top so nothing gets clipped */
+  align-items: center;
+  gap: 6px;
+}
+
+.game-shell--compact .contact-step-button {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 canvas {

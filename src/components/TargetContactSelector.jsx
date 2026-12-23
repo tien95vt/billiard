@@ -17,7 +17,7 @@ export default function TargetContactSelector({ contactPoint, onChange }) {
         Điểm Chạm
       </div>
 
-      <div className="flex gap-2">
+      <div className="contact-ball-row flex gap-2">
         <BallWidget targetId="red"    contactPoint={contactPoint} onChange={onChange} />
         <BallWidget targetId="yellow" contactPoint={contactPoint} onChange={onChange} />
       </div>
@@ -27,6 +27,8 @@ export default function TargetContactSelector({ contactPoint, onChange }) {
       <div className="text-[11px] text-gold-light text-center min-h-[14px]">
         {describeContact(contactPoint)}
       </div>
+
+      {contactPoint && <ContactStepControls contactPoint={contactPoint} onChange={onChange} />}
 
       <button
         onClick={() => onChange(null)}
@@ -41,6 +43,25 @@ export default function TargetContactSelector({ contactPoint, onChange }) {
       >
         ⊙ Bỏ
       </button>
+    </div>
+  )
+}
+
+function ContactStepControls({ contactPoint, onChange }) {
+  const step = nearestContactStep(contactPoint.offset)
+  const selectStep = (value) => onChange({
+    targetId: contactPoint.targetId,
+    mode: 'cut',
+    offset: contactOffsetAtStep(value),
+  })
+  const buttonClass = 'contact-step-button rounded-md border border-wood-border bg-wood-dark text-gold-light disabled:opacity-40'
+
+  return (
+    <div className="contact-step-controls">
+      <button type="button" className={buttonClass} aria-label="Dịch điểm chạm sang trái"
+        disabled={step === -CONTACT_EDGE_STEP} onClick={() => selectStep(step - 1)}>◀</button>
+      <button type="button" className={buttonClass} aria-label="Dịch điểm chạm sang phải"
+        disabled={step === CONTACT_EDGE_STEP} onClick={() => selectStep(step + 1)}>▶</button>
     </div>
   )
 }
@@ -93,7 +114,7 @@ function BallWidget({ targetId, contactPoint, onChange }) {
 
   return (
     <div className="flex flex-col items-center gap-1">
-      <div className="relative size-[78px]">
+      <div className="contact-ball-widget relative size-[78px]">
         <div
           className={`absolute inset-1 rounded-full transition-opacity ${
             isActive ? 'ring-2 ring-amber-200/60' : 'opacity-75 hover:opacity-100'

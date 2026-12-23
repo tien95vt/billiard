@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
 import { MAX_SPIN_OFFSET } from '../constants'
+import { pointerInElement } from '../utils/pointerGeometry.js'
 import {
   CUE_SIDE_SPIN_LEVELS, CUE_TIP_HEIGHTS, DRAW_PROFILES, isValidCueTip, nearestCueTip,
 } from '../utils/cueTip'
 
 const GUIDE_POINT = 'pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#73695d]'
-const SELECT_ROW = 'grid grid-cols-[55px_minmax(0,1fr)] items-center gap-2 text-[11px] text-gold-light'
+const SELECT_ROW = 'cue-tip-select-row grid grid-cols-[55px_minmax(0,1fr)] items-center gap-2 text-[11px] text-gold-light'
 const SELECT_CONTROL = 'min-h-7 w-full cursor-pointer rounded-md border border-wood-border bg-wood-dark text-gold-light focus-visible:outline focus-visible:outline-gold-light'
 
 export default function EffeSelector({ offset, onChange, drawProfile, onDrawProfileChange }) {
@@ -74,10 +75,8 @@ export default function EffeSelector({ offset, onChange, drawProfile, onDrawProf
 
 function CueTipDiagram({ tip, onChange }) {
   function selectFromPointer(event) {
-    const bounds = event.currentTarget.getBoundingClientRect()
-    const x = 2 * (event.clientX - bounds.left) / bounds.width - 1
-    const y = 2 * (event.clientY - bounds.top) / bounds.height - 1
-    onChange(nearestCueTip(x, y))
+    const pointer = pointerInElement(event)
+    onChange(nearestCueTip(2 * pointer.x - 1, 2 * pointer.y - 1))
   }
 
   return (

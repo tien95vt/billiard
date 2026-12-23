@@ -16,6 +16,7 @@
 import { useRef, useEffect, useCallback } from 'react';
 import { useGameLoop }  from '../hooks/useGameLoop';
 import { DRAW_PROFILES } from '../utils/cueTip.js';
+import { nearestBallAtPoint, pointerInElement } from '../utils/pointerGeometry.js';
 import { getThreeBallAngleGeometry, measureCueExitAngle } from '../utils/shotGeometry.js';
 import {
   drawTable,
@@ -30,7 +31,6 @@ import {
   drawFoulFlash,
 } from '../utils/draw';
 import {
-  distance,
   allStopped,
   stepBalls,
   createShot,
@@ -297,14 +297,12 @@ export default function GameCanvas({
   });
 
   // ── Coordinate mapping ────────────────────────────────────────────────
-  const toCanvasPos = (e) => {
-    const rect   = canvasRef.current.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
-    const src    = e.touches ? e.touches[0] : e;
+  const toCanvasPos = (event) => {
+    const pointer = pointerInElement(event);
     return {
-      x: (src.clientX - rect.left) * scaleX,
-      y: (src.clientY - rect.top)  * scaleY,
+      x: pointer.x * CANVAS_W,
+      y: pointer.y * CANVAS_H,
+      unitsPerPixel: CANVAS_W / pointer.width,
     };
   };
 
@@ -312,59 +310,57 @@ export default function GameCanvas({
   //  aim phase → click a target ball to set contact point
   //  edit phase → drag any ball
   const handlePointerDown = (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
     e.preventDefault();
     const g = G.current;
+    const pos = toCanvasPos(e);
+    const hitRadius = e.pointerType === 'touch' ? Math.max(R, 18 * pos.unitsPerPixel) : R;
 
     if (g.phase === 'edit') {
-      const pos = toCanvasPos(e);
-      for (const ball of g.balls) {
-        if (distance(pos, ball) <= R) {
-          g.editTarget = ball;
-          g.editOffset = { x: ball.x - pos.x, y: ball.y - pos.y };
-          return;
-        }
+      const ball = nearestBallAtPoint(g.balls, pos, hitRadius);
+      if (ball) {
+        g.editTarget = ball;
+        g.editOffset = { x: ball.x - pos.x, y: ball.y - pos.y };
+        e.currentTarget.setPointerCapture(e.pointerId);
       }
       return;
     }
 
     if (g.phase !== 'aim') return;
 
-    const pos = toCanvasPos(e);
     const cue = g.balls[0];
 
     // Click on a TARGET ball → set the contact point
-    for (let i = 1; i < g.balls.length; i++) {
-      const ball = g.balls[i];
-      if (distance(pos, ball) <= R) {
-        const dx = pos.x - ball.x;
-        const dy = pos.y - ball.y;
-        const d  = Math.hypot(dx, dy);
-        let nx, ny;
-        if (d < 0.01) {
-          const ux = cue.x - ball.x;
-          const uy = cue.y - ball.y;
-          const ud = Math.hypot(ux, uy) || 1;
-          nx = ux / ud;
-          ny = uy / ud;
-        } else {
-          nx = dx / d;
-          ny = dy / d;
-        }
-        const contact = { x: nx, y: ny };
-        onContactPointChange?.({
-          targetId: ball.id,
-          ...contact,
-          offset: projectContactOffset(cue, ball, contact),
-        });
-        return;
+    const ball = nearestBallAtPoint(g.balls.slice(1), pos, hitRadius);
+    if (ball) {
+      const dx = pos.x - ball.x;
+      const dy = pos.y - ball.y;
+      const d = Math.hypot(dx, dy);
+      const centerTolerance = e.pointerType === 'touch' ? 2 * pos.unitsPerPixel : 0.01;
+      let nx, ny;
+      if (d < centerTolerance) {
+        const ux = cue.x - ball.x;
+        const uy = cue.y - ball.y;
+        const ud = Math.hypot(ux, uy) || 1;
+        nx = ux / ud;
+        ny = uy / ud;
+      } else {
+        nx = dx / d;
+        ny = dy / d;
       }
+      const contact = { x: nx, y: ny };
+      onContactPointChange?.({
+        targetId: ball.id,
+        ...contact,
+        offset: projectContactOffset(cue, ball, contact),
+      });
     }
     // Clicking anywhere else in aim phase does nothing (button drives shots)
   };
 
   const handlePointerMove = (e) => {
     const g = G.current;
-    if (g.phase !== 'edit') return;
+    if (!e.isPrimary || g.phase !== 'edit') return;
     if (!g.editTarget) return;
 
     e.preventDefault();
@@ -381,14 +377,7 @@ export default function GameCanvas({
   };
 
   const handlePointerUp = (e) => {
-    const g = G.current;
-    if (g.phase !== 'edit') return;
-    e.preventDefault();
-    g.editTarget = null;
-  };
-
-  const handlePointerLeave = () => {
-    G.current.editTarget = null;
+    if (e.isPrimary) G.current.editTarget = null;
   };
 
   const cursor = editMode ? 'grab' : 'crosshair';
@@ -398,14 +387,12 @@ export default function GameCanvas({
       ref={canvasRef}
       width={CANVAS_W}
       height={CANVAS_H}
-      style={{ maxWidth: '100%', height: 'auto', display: 'block', cursor }}
-      onMouseDown={handlePointerDown}
-      onMouseMove={handlePointerMove}
-      onMouseUp={handlePointerUp}
-      onMouseLeave={handlePointerLeave}
-      onTouchStart={handlePointerDown}
-      onTouchMove={handlePointerMove}
-      onTouchEnd={handlePointerUp}
+      style={{ cursor }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onLostPointerCapture={handlePointerUp}
     />
   );
 }

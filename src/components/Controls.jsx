@@ -21,7 +21,7 @@ export default function Controls({
   disabled,
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="game-controls-row">
       {/* New Game */}
       <button
         onClick={onNewGame}

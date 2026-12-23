@@ -18,6 +18,7 @@ import PowerSelector          from './components/PowerSelector'
 import TargetContactSelector  from './components/TargetContactSelector'
 import ShootButton            from './components/ShootButton'
 import { DRAW_PROFILES }      from './utils/cueTip.js'
+import { useGameLayout }      from './hooks/useGameLayout.js'
 
 const IDLE_MSG    = '🎯 Chọn điểm chạm trên bi mục tiêu, chỉnh lực + effe, rồi nhấn "Thục Bi"'
 const ROLLING_MSG = '🎱 Đang chạy…'
@@ -29,13 +30,14 @@ const MAX_UNDO = 10
 const exitAngleFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
 
 const cardClass = `
-  rounded-xl px-4 py-3
+  game-card rounded-xl px-4 py-3
   bg-gradient-to-br from-board-bg-a to-board-bg-b
   border border-wood-border
   shadow-[0_4px_20px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,200,100,0.1)]
 `
 
 export default function App() {
+  const { compact, rotated } = useGameLayout()
   const [score,        setScore]        = useState(0)
   const [shots,        setShots]        = useState(0)
   const [hiScore,      setHiScore]      = useState(0)
@@ -144,12 +146,54 @@ export default function App() {
   // Remove floating-point noise before rounding an angle for display.
   const formattedExitAngle = exitAngle === null ? null : exitAngleFormat.format(Number(exitAngle.toFixed(9)))
 
+  const gameInfo = (
+    <div className="game-info">
+      <div className={`${cardClass} game-legend`}>
+        <Legend />
+      </div>
+      <div className={cardClass}>
+        <ThreeBallAngle
+          balls={ballCenters}
+          targetId={activeTargetId}
+          enabled={showThreeBallAngle}
+          onToggle={() => setShowThreeBallAngle(value => !value)}
+        />
+      </div>
+      <div className={cardClass}>
+        <section aria-labelledby="cue-exit-title">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="cue-exit-title" className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold">
+              Hướng bi chủ
+            </h2>
+            <ToggleSwitch
+              label="Hiển thị hướng bi chủ sau va chạm"
+              checked={showCueExit}
+              onClick={() => setShowCueExit(value => !value)}
+            />
+          </div>
+          {showCueExit && activeTargetId && (
+            <div aria-live="polite" className="flex flex-col gap-1">
+              <p className="text-3xl leading-none font-black tabular-nums text-gold-light">
+                {formattedExitAngle === null
+                  ? <span aria-label="Chưa có góc ra">—</span>
+                  : `${formattedExitAngle}°`}
+              </p>
+              <p className="text-[11px] text-gold">
+                Trắng – {activeTargetId === 'red' ? 'Đỏ' : 'Vàng'} – Hướng ra
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+
   return (
-    <div className="min-h-screen flex items-start justify-center p-3 select-none">
-      <div className="flex flex-col gap-2.5 max-w-[1320px] w-full">
+    <div className={`game-shell select-none${compact ? ' game-shell--compact' : ''}${rotated ? ' game-shell--rotated' : ''}`}>
+      <div className="game-frame">
 
         {/* TOP: Title + Scoreboard */}
-        <div className="flex items-center justify-between gap-6 flex-wrap">
+        <div className="game-header">
           <header className="text-left">
             <h1 className="text-2xl font-black tracking-[3px] m-0 text-gold-light drop-shadow-[0_2px_12px_var(--color-title-glow)]">
               🎱 BIDA PHĂNG
@@ -162,11 +206,11 @@ export default function App() {
         </div>
 
         {/* MIDDLE: 3 columns */}
-        <div className="flex gap-3 items-start justify-center flex-wrap">
+        <div className="game-layout">
 
           {/* Left sidebar: utility buttons + legend */}
-          <div className="flex flex-col gap-2.5 w-[210px] shrink-0">
-            <div className={cardClass}>
+          <div className="game-sidebar">
+            <div className={`${cardClass} game-controls`}>
               <Controls
                 onNewGame={handleNewGame}
                 onToggleEdit={handleToggleEdit}
@@ -177,47 +221,11 @@ export default function App() {
                 disabled={rolling}
               />
             </div>
-            <div className={cardClass}>
-              <Legend />
-            </div>
-            <div className={cardClass}>
-              <ThreeBallAngle
-                balls={ballCenters}
-                targetId={activeTargetId}
-                enabled={showThreeBallAngle}
-                onToggle={() => setShowThreeBallAngle(value => !value)}
-              />
-            </div>
-            <div className={cardClass}>
-              <section aria-labelledby="cue-exit-title" className="px-3! py-2!">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 id="cue-exit-title" className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold">
-                    Hướng bi chủ
-                  </h2>
-                  <ToggleSwitch
-                    label="Hiển thị hướng bi chủ sau va chạm"
-                    checked={showCueExit}
-                    onClick={() => setShowCueExit(value => !value)}
-                  />
-                </div>
-                {showCueExit && activeTargetId && (
-                  <div aria-live="polite" className="flex flex-col gap-1">
-                    <p className="text-3xl leading-none font-black tabular-nums text-gold-light">
-                      {formattedExitAngle === null
-                        ? <span aria-label="Chưa có góc ra">—</span>
-                        : `${formattedExitAngle}°`}
-                    </p>
-                    <p className="text-[11px] text-gold">
-                      Trắng – {activeTargetId === 'red' ? 'Đỏ' : 'Vàng'} – Hướng ra
-                    </p>
-                  </div>
-                )}
-              </section>
-            </div>
+            {!compact && gameInfo}
           </div>
 
           {/* Canvas */}
-          <div className="rounded-xl overflow-hidden shadow-[0_8px_40px_rgba(0,0,0,0.7),0_0_0_2px_#5a3010,0_0_0_4px_#2a1508] shrink-0">
+          <div className="game-board">
             <GameCanvas
               resetKey={resetKey}
               editMode={editMode}
@@ -238,28 +246,31 @@ export default function App() {
             />
           </div>
 
-          {/* Right sidebar: setup widgets → shoot button */}
-          <div className="flex flex-col gap-2.5 w-[210px] shrink-0">
-            <div className={cardClass}>
-              <PowerSelector value={power} onChange={setPower} />
-            </div>
-            <div className={cardClass}>
-              <EffeSelector
-                offset={effe}
-                onChange={setEffe}
-                drawProfile={drawProfile}
-                onDrawProfileChange={setDrawProfile}
-              />
-            </div>
-            <div className={cardClass}>
-              <TargetContactSelector contactPoint={contactPoint} onChange={setContactPoint} />
+          <div className="game-settings">
+            <div className="game-settings-scroll">
+              <div className={cardClass}>
+                <PowerSelector value={power} onChange={setPower} />
+              </div>
+              <div className={cardClass}>
+                <TargetContactSelector contactPoint={contactPoint} onChange={setContactPoint} />
+              </div>
+              <div className={cardClass}>
+                <EffeSelector
+                  offset={effe}
+                  onChange={setEffe}
+                  drawProfile={drawProfile}
+                  onDrawProfileChange={setDrawProfile}
+                />
+              </div>
+              {compact && gameInfo}
             </div>
             <ShootButton onShoot={handleShoot} canShoot={canShoot} />
           </div>
-        </div>
 
-        {/* BOTTOM: Status */}
-        <StatusBar message={status} />
+          <div className="game-status">
+            <StatusBar message={status} />
+          </div>
+        </div>
 
       </div>
     </div>

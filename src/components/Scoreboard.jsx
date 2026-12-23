@@ -10,7 +10,7 @@ export default function Scoreboard({ score, shots, hiScore }) {
   return (
     <div
       className="
-        flex rounded-xl overflow-hidden
+        game-scoreboard flex rounded-xl overflow-hidden
         bg-gradient-to-br from-board-bg-a to-board-bg-b
         border border-wood-border
         shadow-[0_4px_20px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,200,100,0.1)]
@@ -26,7 +26,7 @@ export default function Scoreboard({ score, shots, hiScore }) {
 
 function Cell({ label, value, color, small }) {
   return (
-    <div className="flex flex-col items-center px-5 py-2.5 min-w-[80px] border-r border-wood-divider last:border-r-0">
+    <div className="game-score-cell flex flex-col items-center px-5 py-2.5 border-r border-wood-divider last:border-r-0">
       <span className="text-[10px] tracking-[1.5px] uppercase font-semibold text-gold-muted">
         {label}
       </span>

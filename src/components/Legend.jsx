@@ -27,7 +27,7 @@ export default function Legend() {
 
       {/* How to play */}
       <ol className="text-[10px] leading-snug text-gold-deep list-decimal pl-4 flex flex-col gap-0.5">
-        <li>Click <strong className="text-gold-warm">bi đỏ</strong> hoặc <strong className="text-gold-warm">bi vàng</strong> để chọn điểm chạm</li>
+        <li>Chạm hoặc nhấp <strong className="text-gold-warm">bi đỏ</strong> hoặc <strong className="text-gold-warm">bi vàng</strong> để chọn điểm chạm</li>
         <li>Chỉnh <strong className="text-gold-warm">Lực</strong> + <strong className="text-gold-warm">Effe</strong> theo ý</li>
         <li>Nhấn <strong className="text-gold-warm">🎯 THỤC BI</strong> để đánh</li>
       </ol>
