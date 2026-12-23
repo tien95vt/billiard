@@ -19,6 +19,7 @@ export default function Controls({
   canUndo,
   undoCount,
   disabled,
+  compactLabels = false,
 }) {
   return (
     <div className="game-controls-row">
@@ -27,9 +28,10 @@ export default function Controls({
         onClick={onNewGame}
         disabled={disabled || editMode}
         title="Bắt đầu ván mới"
+        aria-label={compactLabels ? 'Ván Mới' : undefined}
         className={`${baseBtn} bg-gradient-to-br from-btn-a to-btn-b text-btn-text`}
       >
-        🔄 Ván Mới
+        {compactLabels ? 'Mới' : '🔄 Ván Mới'}
       </button>
 
       {/* Undo */}
@@ -37,13 +39,14 @@ export default function Controls({
         onClick={onUndo}
         disabled={!canUndo}
         title={canUndo ? `Hoàn tác cú đánh gần nhất (còn ${undoCount} bước)` : 'Không có gì để hoàn tác'}
+        aria-label={compactLabels ? 'Hoàn Tác' : undefined}
         style={{
           background: 'linear-gradient(135deg, #4a5a78, #2a3550)',
           color:      '#e0e8f0',
         }}
         className={baseBtn}
       >
-        ↶ Hoàn Tác
+        {compactLabels ? 'Hoàn tác' : '↶ Hoàn Tác'}
         {canUndo && undoCount > 1 && (
           <span
             className="ml-1.5 inline-flex items-center justify-center text-[10px] px-1.5 py-0.5 rounded-full align-middle"
@@ -59,6 +62,7 @@ export default function Controls({
         onClick={onToggleEdit}
         disabled={disabled}
         title={editMode ? 'Hoàn tất sắp xếp' : 'Kéo bi đến vị trí mong muốn'}
+        aria-label={compactLabels ? (editMode ? 'Xong' : 'Sắp Bi') : undefined}
         style={{
           background: editMode
             ? 'linear-gradient(135deg, #3a8a3a, #1f5c1f)'
@@ -67,7 +71,7 @@ export default function Controls({
         }}
         className={baseBtn}
       >
-        {editMode ? '✓ Xong' : '✏️ Sắp Bi'}
+        {compactLabels ? (editMode ? 'Xong' : 'Sắp bi') : (editMode ? '✓ Xong' : '✏️ Sắp Bi')}
       </button>
     </div>
   )

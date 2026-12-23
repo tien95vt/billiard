@@ -216,7 +216,7 @@ body {
   }
 }
 
-/* A phone uses a bounded landscape workspace, with independently scrollable settings. */
+/* Compact workspaces keep the table and actions visible while settings scroll. */
 .game-shell--compact {
   position: fixed;
   inset: 0;
@@ -232,19 +232,6 @@ body {
   --color-gold-soft: #bd9568;
   --color-gold-deep: #c9a87c;
   --color-gold-dim: #c9a87c;
-}
-
-.game-shell--rotated {
-  --game-rotated: 1;
-  right: auto;
-  bottom: auto;
-  width: 100vh;
-  height: 100vw;
-  width: 100dvh;
-  height: 100dvw;
-  transform-origin: top left;
-  transform: translateX(100vw) rotate(90deg);
-  transform: translateX(100dvw) rotate(90deg);
 }
 
 .game-shell--compact .game-frame {
@@ -410,6 +397,94 @@ body {
 .game-shell--compact .game-score-cell span:last-child {
   font-size: 18px;
   margin: 0;
+}
+
+/* Phone controls remain upright in either orientation. */
+.game-shell--phone {
+  display: grid;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.game-shell--phone .game-frame,
+.game-shell--phone .game-layout,
+.game-shell--phone .game-settings {
+  display: contents;
+}
+
+.game-shell--phone .game-header {
+  grid-area: score;
+  min-width: 0;
+}
+
+.game-shell--phone .game-header header {
+  display: none;
+}
+
+.game-shell--phone .game-scoreboard {
+  width: 100%;
+}
+
+.game-shell--phone .game-score-cell {
+  padding-inline: 2px;
+}
+
+.game-shell--phone .game-settings-scroll {
+  grid-area: settings;
+  min-height: 0;
+  padding: 2px 3px;
+}
+
+.game-shell--phone .game-controls-row {
+  gap: 4px;
+}
+
+.game-shell--phone .game-controls-row button {
+  min-width: 44px;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+.game-shell--phone .game-settings > button {
+  grid-area: shoot;
+  padding: 4px 2px;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+}
+
+.game-shell--native-landscape {
+  --landscape-panel-width: clamp(232px, 30%, 300px);
+  grid-template-columns: minmax(0, 1fr) calc(var(--landscape-panel-width) - 80px) 76px;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "board score score"
+    "board settings settings"
+    "board status status"
+    "board sidebar shoot";
+}
+
+.game-shell--portrait {
+  grid-template-columns: minmax(0, 1fr) minmax(92px, 30%);
+  grid-template-rows: auto minmax(0, 1fr) auto clamp(144px, 22dvh, 180px) auto;
+  grid-template-areas:
+    "score score"
+    "board board"
+    "status status"
+    "settings settings"
+    "sidebar shoot";
+}
+
+.game-shell--portrait .game-board {
+  container-type: size;
+}
+
+.game-shell--portrait .game-board canvas {
+  --game-rotated: 1;
+  flex-shrink: 0;
+  width: min(100cqh, calc(100cqw * var(--table-aspect-ratio)));
+  max-width: none;
+  max-height: none;
+  transform: rotate(90deg);
 }
 
 input.power-range {

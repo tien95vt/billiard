@@ -88,6 +88,7 @@ export default function GameCanvas({
   onCueExitReading,
   contactPoint,
   onContactPointChange,
+  portraitTable = false,
 }) {
   const canvasRef = useRef(null);
 
@@ -208,7 +209,7 @@ export default function GameCanvas({
     const g   = G.current;
 
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    drawTable(ctx);
+    drawTable(ctx, portraitTable);
 
     const cp = g.phase === 'rolling' ? null : contactPointRef.current;
     if (showThreeBallAngle && cp) {
@@ -250,7 +251,7 @@ export default function GameCanvas({
     }
 
     if (g.phase === 'aim') {
-      drawCueSpinMarker(ctx, g.balls[0], effeRef.current);
+      drawCueSpinMarker(ctx, g.balls[0], effeRef.current, portraitTable);
     }
 
     if (g.phase === 'edit') {
@@ -258,14 +259,14 @@ export default function GameCanvas({
     }
 
     if (g.scoreFlash > 0) {
-      drawScoreFlash(ctx, Math.min(g.scoreFlash / 30, 1));
+      drawScoreFlash(ctx, Math.min(g.scoreFlash / 30, 1), portraitTable);
       g.scoreFlash--;
     }
     if (g.foulFlash > 0) {
-      drawFoulFlash(ctx, Math.min(g.foulFlash / 25, 1));
+      drawFoulFlash(ctx, Math.min(g.foulFlash / 25, 1), portraitTable);
       g.foulFlash--;
     }
-  }, [onCueExitReading, showThreeBallAngle]);
+  }, [onCueExitReading, showThreeBallAngle, portraitTable]);
 
   // ── Physics tick ─────────────────────────────────────────────────────
   const tick = useCallback(() => {
@@ -387,7 +388,7 @@ export default function GameCanvas({
       ref={canvasRef}
       width={CANVAS_W}
       height={CANVAS_H}
-      style={{ cursor }}
+      style={{ cursor, '--table-aspect-ratio': CANVAS_W / CANVAS_H }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

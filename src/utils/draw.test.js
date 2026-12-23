@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CANVAS_H, CANVAS_W, TABLE, TABLE_H, TABLE_W } from '../constants.js';
-import { drawCueExitArrow, drawTable, drawThreeBallAngleGuide } from './draw.js';
+import { drawCueExitArrow, drawCueSpinMarker, drawTable, drawThreeBallAngleGuide } from './draw.js';
 import { createShot, predictCueExit } from './physics.js';
 import { DRAW_PROFILES } from './cueTip.js';
 import { getThreeBallAngleGeometry, measureThreeBallAngle } from './shotGeometry.js';
@@ -65,6 +65,41 @@ test('the 2:1 playing surface has equally spaced sights on all four rails', () =
   }
   assert.equal(sightCenters.length, 28);
   assert.equal(labels.length, 20);
+
+  const portraitLabels = [];
+  let translated;
+  let angle;
+  drawTable({
+    ...context,
+    translate(x, y) { translated = { x, y }; },
+    rotate(radians) { angle = radians; },
+    fillText(label, x, y) {
+      assert.equal(x, 0);
+      assert.equal(y, 0);
+      assert.equal(angle, -Math.PI / 2);
+      portraitLabels.push({ label, ...translated });
+    },
+  }, true);
+  assert.deepEqual(portraitLabels, labels);
+});
+
+test('cue-tip marker follows the upright selector axes on the portrait table', () => {
+  const centers = [];
+  const context = {
+    save() {},
+    restore() {},
+    beginPath() {},
+    arc(x, y) { centers.push({ x, y }); },
+    fill() {},
+  };
+  const cueBall = { x: 100, y: 200 };
+  const offset = { x: 0.5, y: 0.25 };
+  drawCueSpinMarker(context, cueBall, offset);
+  drawCueSpinMarker(context, cueBall, offset, true);
+  assert.deepEqual(centers, [
+    { x: 105, y: 202.5 }, { x: 105, y: 202.5 },
+    { x: 102.5, y: 195 }, { x: 102.5, y: 195 },
+  ]);
 });
 
 function recordArrow(exit, targetCenter) {

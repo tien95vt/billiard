@@ -74,19 +74,25 @@ function drawSightDiamond(ctx, cx, cy, halfH = 5, halfW = 3.5) {
 /**
  * Draw small number next to a diamond.
  */
-function drawSightNumber(ctx, n, x, y) {
+function drawSightNumber(ctx, n, x, y, portraitTable) {
   ctx.save();
   ctx.fillStyle    = 'rgba(245, 224, 192, 0.55)';
   ctx.font         = 'bold 8px Segoe UI, sans-serif';
   ctx.textAlign    = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(n), x, y);
+  if (portraitTable) {
+    ctx.translate(x, y);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(String(n), 0, 0);
+  } else {
+    ctx.fillText(String(n), x, y);
+  }
   ctx.restore();
 }
 
 // ─── Table ────────────────────────────────────────────────────────────────────
 
-export function drawTable(ctx) {
+export function drawTable(ctx, portraitTable = false) {
   // Outer wood frame
   const woodGrad = ctx.createLinearGradient(0, 0, 0, CH);
   woodGrad.addColorStop(0,   '#7a4010');
@@ -160,13 +166,13 @@ export function drawTable(ctx) {
   ctx.strokeRect(TABLE.left, TABLE.top, TW, TH);
 
   // Rail sights (rom / diamonds)
-  drawDiamonds(ctx);
+  drawDiamonds(ctx, portraitTable);
 }
 
 /**
  * Draw numbered rail sights and unnumbered sights at both ends of each rail.
  */
-function drawDiamonds(ctx) {
+function drawDiamonds(ctx, portraitTable) {
   // Centers of each wood-frame band (between cushion edge and canvas edge)
   const cushionPad = 10;                                  // matches the green cushion band width
   const railTopY    = (TABLE.top    - cushionPad) / 2;     // center of top wood band
@@ -184,8 +190,8 @@ function drawDiamonds(ctx) {
     const x = TABLE.left + (i / 8) * TW;
     drawSightDiamond(ctx, x, railTopY);
     drawSightDiamond(ctx, x, railBottomY);
-    drawSightNumber(ctx, i, x, railTopY    + 11);
-    drawSightNumber(ctx, i, x, railBottomY - 11);
+    drawSightNumber(ctx, i, x, railTopY    + 11, portraitTable);
+    drawSightNumber(ctx, i, x, railBottomY - 11, portraitTable);
   }
 
   drawSightDiamond(ctx, railLeftX, TABLE.top);
@@ -198,8 +204,8 @@ function drawDiamonds(ctx) {
     const y = TABLE.top + (i / 4) * TH;
     drawSightDiamond(ctx, railLeftX,  y);
     drawSightDiamond(ctx, railRightX, y);
-    drawSightNumber(ctx, i, railLeftX  + 11, y);
-    drawSightNumber(ctx, i, railRightX - 11, y);
+    drawSightNumber(ctx, i, railLeftX  + 11, y, portraitTable);
+    drawSightNumber(ctx, i, railRightX - 11, y, portraitTable);
   }
 }
 
@@ -555,11 +561,11 @@ export function drawEditHandle(ctx, ball) {
  * Draws a small red dot on the cue ball at the selected contact point.
  * offset.x / offset.y are in [-1, 1] – normalized within the ball's radius.
  */
-export function drawCueSpinMarker(ctx, cueBall, offset) {
+export function drawCueSpinMarker(ctx, cueBall, offset, portraitTable = false) {
   if (!offset || (offset.x === 0 && offset.y === 0)) return;
 
-  const cx = cueBall.x + offset.x * (R - 3);
-  const cy = cueBall.y + offset.y * (R - 3);
+  const cx = cueBall.x + (portraitTable ? offset.y : offset.x) * (R - 3);
+  const cy = cueBall.y + (portraitTable ? -offset.x : offset.y) * (R - 3);
 
   ctx.save();
   // Outer halo
@@ -581,7 +587,7 @@ export function drawCueSpinMarker(ctx, cueBall, offset) {
 
 // ─── Flash overlays ───────────────────────────────────────────────────────────
 
-export function drawScoreFlash(ctx, alpha) {
+export function drawScoreFlash(ctx, alpha, portraitTable = false) {
   ctx.save();
   ctx.globalAlpha  = alpha;
   ctx.fillStyle    = '#FFD700';
@@ -590,19 +596,29 @@ export function drawScoreFlash(ctx, alpha) {
   ctx.font         = 'bold 56px Segoe UI, sans-serif';
   ctx.textAlign    = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('🎯 +1 CAROM!', CW / 2, CH / 2 - 50);
+  drawFlashText(ctx, '🎯 +1 CAROM!', portraitTable);
   ctx.restore();
 }
 
-export function drawFoulFlash(ctx, alpha) {
+export function drawFoulFlash(ctx, alpha, portraitTable = false) {
   ctx.save();
   ctx.globalAlpha  = alpha;
   ctx.fillStyle    = '#FF4444';
   ctx.shadowColor  = '#FF0000';
   ctx.shadowBlur   = 20;
-  ctx.font         = 'bold 38px Segoe UI, sans-serif';
+  ctx.font         = `bold ${portraitTable ? 28 : 38}px Segoe UI, sans-serif`;
   ctx.textAlign    = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('❌ Lỗi! Chưa chạm đủ 2 bi', CW / 2, CH / 2 - 50);
+  drawFlashText(ctx, '❌ Lỗi! Chưa chạm đủ 2 bi', portraitTable);
   ctx.restore();
+}
+
+function drawFlashText(ctx, message, portraitTable) {
+  if (portraitTable) {
+    ctx.translate(CW / 2, CH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(message, 0, -50, TH);
+  } else {
+    ctx.fillText(message, CW / 2, CH / 2 - 50);
+  }
 }

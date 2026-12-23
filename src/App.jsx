@@ -26,6 +26,14 @@ const EDIT_MSG    = '✏️ Kéo bi để sắp thế. Chọn bi trong ô Điể
 const UNDO_MSG    = '↶ Đã hoàn tác cú đánh gần nhất'
 const NO_TARGET   = '⚠️ Chọn điểm chạm trên bi đỏ hoặc bi vàng trước khi thục'
 
+const PHONE_STATUS_MESSAGES = {
+  [IDLE_MSG]: '🎯 Chọn điểm chạm',
+  [EDIT_MSG]: '✏️ Kéo bi để sắp thế',
+  [UNDO_MSG]: '↶ Đã hoàn tác',
+  [NO_TARGET]: '⚠️ Chọn bi mục tiêu',
+  '😅 Chưa chạm đủ 2 bi – thử lại!': '😅 Chưa chạm đủ 2 bi',
+}
+
 const MAX_UNDO = 10
 const exitAngleFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
 
@@ -37,7 +45,8 @@ const cardClass = `
 `
 
 export default function App() {
-  const { compact, rotated } = useGameLayout()
+  const { compact, portraitPhone, nativeLandscape } = useGameLayout()
+  const phone = portraitPhone || nativeLandscape
   const [score,        setScore]        = useState(0)
   const [shots,        setShots]        = useState(0)
   const [hiScore,      setHiScore]      = useState(0)
@@ -189,7 +198,7 @@ export default function App() {
   )
 
   return (
-    <div className={`game-shell select-none${compact ? ' game-shell--compact' : ''}${rotated ? ' game-shell--rotated' : ''}`}>
+    <div className={`game-shell select-none${compact ? ' game-shell--compact' : ''}${phone ? ' game-shell--phone' : ''}${portraitPhone ? ' game-shell--portrait' : ''}${nativeLandscape ? ' game-shell--native-landscape' : ''}`}>
       <div className="game-frame">
 
         {/* TOP: Title + Scoreboard */}
@@ -219,6 +228,7 @@ export default function App() {
                 canUndo={canUndo}
                 undoCount={undoCount}
                 disabled={rolling}
+                compactLabels={phone}
               />
             </div>
             {!compact && gameInfo}
@@ -243,6 +253,7 @@ export default function App() {
               onCueExitReading={setCueExitReading}
               contactPoint={contactPoint}
               onContactPointChange={setContactPoint}
+              portraitTable={portraitPhone}
             />
           </div>
 
@@ -264,11 +275,11 @@ export default function App() {
               </div>
               {compact && gameInfo}
             </div>
-            <ShootButton onShoot={handleShoot} canShoot={canShoot} />
+            <ShootButton onShoot={handleShoot} canShoot={canShoot} compactLabels={phone} />
           </div>
 
           <div className="game-status">
-            <StatusBar message={status} />
+            <StatusBar message={phone ? PHONE_STATUS_MESSAGES[status] ?? status : status} />
           </div>
         </div>
 

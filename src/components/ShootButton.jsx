@@ -4,8 +4,8 @@
  * widgets (Power → Effe → Target Contact → SHOOT).
  */
 
-/** @param {{ onShoot: () => void, canShoot: boolean }} props */
-export default function ShootButton({ onShoot, canShoot }) {
+/** @param {{ onShoot: () => void, canShoot: boolean, compactLabels?: boolean }} props */
+export default function ShootButton({ onShoot, canShoot, compactLabels = false }) {
   return (
     <button
       onClick={onShoot}
@@ -24,7 +24,7 @@ export default function ShootButton({ onShoot, canShoot }) {
         disabled:shadow-[0_2px_8px_rgba(0,0,0,0.3)]
       "
     >
-      🎯 THỤC BI
+      {compactLabels ? 'THỤC BI' : '🎯 THỤC BI'}
     </button>
   )
 }
